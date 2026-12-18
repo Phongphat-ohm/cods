@@ -14,7 +14,8 @@ from services.docx_service import (
     replace_in_nodes,
     generate_report_docx,
     generate_compromise_docx,
-    generate_online_report_docx
+    generate_online_report_docx,
+    generate_officer_report_docx
 )
 
 __all__ = [
@@ -30,5 +31,6 @@ __all__ = [
     "replace_in_nodes",
     "generate_report_docx",
     "generate_compromise_docx",
-    "generate_online_report_docx"
+    "generate_online_report_docx",
+    "generate_officer_report_docx"
 ]

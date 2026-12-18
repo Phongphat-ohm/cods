@@ -35,6 +35,7 @@ from ui.pages.table_page import TablePage
 from ui.pages.doc_type_page import DocTypePage
 from ui.pages.form_page import FormPage
 from ui.pages.online_form_page import OnlineFormPage
+from ui.pages.officer_report_form_page import OfficerReportFormPage
 
 class CODSMainWindow(QMainWindow):
     """Main Application Window orchestrating navigation, state, and pages."""
@@ -136,6 +137,14 @@ class CODSMainWindow(QMainWindow):
         self.page_online_form.court_saved_as_default.connect(self.handle_court_saved_as_default)
         self.stacked_widget.addWidget(self.page_online_form)
 
+        # Page 4 (Officer Report): Dedicated Form for Form 23 (รายงานเจ้าหน้าที่ ตกลงกันได้)
+        self.page_officer_form = OfficerReportFormPage(self)
+        self.page_officer_form.back_to_doc_type_requested.connect(lambda: self.go_to_step(3))
+        self.page_officer_form.back_to_table_requested.connect(lambda: self.go_to_step(2))
+        self.page_officer_form.court_saved_as_default.connect(self.handle_court_saved_as_default)
+        self.page_officer_form.owner_saved_as_default.connect(self.handle_owner_saved_as_default)
+        self.stacked_widget.addWidget(self.page_officer_form)
+
         content_layout.addWidget(self.stacked_widget, 1)
 
         # Bottom Shortcut Tip Bar
@@ -158,9 +167,18 @@ class CODSMainWindow(QMainWindow):
         else:
             self.go_to_step(step_idx)
 
+    def _get_active_form_page(self):
+        """Return whichever Step 4 form page is active for the current document type."""
+        if self.current_doc_type == "officer_report":
+            return self.page_officer_form
+        if getattr(self, 'is_online_report', False):
+            return self.page_online_form
+        return self.page_form
+
     def closeEvent(self, event):
         """Prompt confirmation if user has unsaved changes in form."""
-        if self.current_step == 4 and hasattr(self.page_form, 'has_unsaved_content') and self.page_form.has_unsaved_content():
+        active_form = self._get_active_form_page()
+        if self.current_step == 4 and hasattr(active_form, 'has_unsaved_content') and active_form.has_unsaved_content():
             reply = QMessageBox.question(
                 self,
                 "ยืนยันการปิดโปรแกรม",
@@ -175,7 +193,8 @@ class CODSMainWindow(QMainWindow):
 
     def go_to_step(self, step_idx: int):
         if self.current_step == 4 and step_idx < 4:
-            if hasattr(self.page_form, 'has_unsaved_content') and self.page_form.has_unsaved_content():
+            active_form = self._get_active_form_page()
+            if hasattr(active_form, 'has_unsaved_content') and active_form.has_unsaved_content():
                 reply = QMessageBox.question(
                     self,
                     "ยืนยันการย้อนกลับ",
@@ -213,8 +232,8 @@ class CODSMainWindow(QMainWindow):
                 step_idx = 2
 
         self.current_step = step_idx
-        if step_idx == 4 and getattr(self, 'is_online_report', False):
-            self.stacked_widget.setCurrentWidget(self.page_online_form)
+        if step_idx == 4:
+            self.stacked_widget.setCurrentWidget(self._get_active_form_page())
         else:
             step_widgets = [self.page_menu, self.page_import, self.page_table, self.page_doc_type, self.page_form]
             if 0 <= step_idx < len(step_widgets):
@@ -225,10 +244,7 @@ class CODSMainWindow(QMainWindow):
         if step_idx == 2:
             self.page_table.focus_search()
         elif step_idx == 4:
-            if getattr(self, 'is_online_report', False):
-                self.page_online_form.focus_first_field()
-            else:
-                self.page_form.focus_first_field()
+            self._get_active_form_page().focus_first_field()
 
         # Contextual feature onboarding / spotlight tutorial for this step
         if 0 <= step_idx <= 4:
@@ -276,19 +292,14 @@ class CODSMainWindow(QMainWindow):
         # Ctrl+S or F5: Generate Word Document
         if (modifiers == Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_S) or key == Qt.Key.Key_F5:
             if self.current_step == 4:
-                if getattr(self, 'is_online_report', False):
-                    self.page_online_form.handle_generate_docx()
-                else:
-                    self.page_form.trigger_generate_document()
+                self._get_active_form_page().trigger_generate_document()
                 event.accept()
                 return
             elif self.current_step == 3:
                 is_on = getattr(self.page_doc_type, 'is_online_report', False)
-                self.handle_doc_type_selected(self.current_doc_type or "report", is_on)
-                if getattr(self, 'is_online_report', False):
-                    self.page_online_form.handle_generate_docx()
-                else:
-                    self.page_form.trigger_generate_document()
+                selected = getattr(self.page_doc_type, 'selected_type', None) or self.current_doc_type or "report"
+                self.handle_doc_type_selected(selected, is_on)
+                self._get_active_form_page().trigger_generate_document()
                 event.accept()
                 return
 
@@ -347,19 +358,20 @@ class CODSMainWindow(QMainWindow):
                 event.accept()
                 return
 
-        # Step 3 (DocType Selection) keyboard navigation: Arrow Left/Right to choose, Enter to confirm
+        # Step 3 (DocType Selection) keyboard navigation: Arrow Left/Right to cycle 3 cards, Enter to confirm
         if self.current_step == 3:
             if key in (Qt.Key.Key_Left, Qt.Key.Key_Up):
-                self.page_doc_type.select_doc_type("report")
+                self.current_doc_type = self.page_doc_type.cycle_doc_type(-1)
                 event.accept()
                 return
             elif key in (Qt.Key.Key_Right, Qt.Key.Key_Down):
-                self.page_doc_type.select_doc_type("compromise")
+                self.current_doc_type = self.page_doc_type.cycle_doc_type(1)
                 event.accept()
                 return
             elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
                 is_on = getattr(self.page_doc_type, 'is_online_report', False)
-                self.handle_doc_type_selected(self.current_doc_type or "report", is_on)
+                selected = getattr(self.page_doc_type, 'selected_type', None) or self.current_doc_type or "report"
+                self.handle_doc_type_selected(selected, is_on)
                 event.accept()
                 return
 
@@ -384,11 +396,12 @@ class CODSMainWindow(QMainWindow):
                 return
             elif self.current_step == 3:
                 is_on = getattr(self.page_doc_type, 'is_online_report', False)
-                self.handle_doc_type_selected(self.current_doc_type or "report", is_on)
+                selected = getattr(self.page_doc_type, 'selected_type', None) or self.current_doc_type or "report"
+                self.handle_doc_type_selected(selected, is_on)
                 event.accept()
                 return
             elif self.current_step == 4:
-                active_form = self.page_online_form if getattr(self, 'is_online_report', False) else self.page_form
+                active_form = self._get_active_form_page()
                 if active_form.form_section < 2:
                     if hasattr(active_form, 'handle_next_to_attendees') and active_form.form_section == 0:
                         active_form.handle_next_to_attendees()
@@ -397,17 +410,14 @@ class CODSMainWindow(QMainWindow):
                     event.accept()
                     return
                 elif active_form.form_section == 2:
-                    if getattr(self, 'is_online_report', False):
-                        active_form.handle_generate_docx()
-                    else:
-                        active_form.trigger_generate_document()
+                    active_form.trigger_generate_document()
                     event.accept()
                     return
 
         # PageUp: Previous Step / Previous Section
         if key == Qt.Key.Key_PageUp:
             if self.current_step == 4:
-                active_form = self.page_online_form if getattr(self, 'is_online_report', False) else self.page_form
+                active_form = self._get_active_form_page()
                 if active_form.form_section > 0:
                     active_form.set_form_section(active_form.form_section - 1)
                     event.accept()
@@ -514,6 +524,8 @@ class CODSMainWindow(QMainWindow):
                     combined.append(ct)
             self.case_types_list = combined
             self.page_form.update_case_types(self.case_types_list)
+            if hasattr(self, 'page_officer_form'):
+                self.page_officer_form.update_case_types(self.case_types_list)
 
             # Update table widget
             self.page_table.set_table_data(headers, rows, self.excel_filename, self.mapping)
@@ -562,12 +574,16 @@ class CODSMainWindow(QMainWindow):
             self.page_form.load_case_row(row, self.mapping)
             if hasattr(self, 'page_online_form'):
                 self.page_online_form.load_case_row(row, self.mapping)
+            if hasattr(self, 'page_officer_form'):
+                self.page_officer_form.load_case_row(row, self.mapping)
             if not self.page_form.txt_court_name.text().strip():
                 default_court = storage_service.get_default_court_name()
                 if default_court:
                     self.page_form.txt_court_name.setText(default_court)
                     if hasattr(self, 'page_online_form'):
                         self.page_online_form.txt_court_name.setText(default_court)
+                    if hasattr(self, 'page_officer_form'):
+                        self.page_officer_form.txt_court_name.setText(default_court)
 
     def handle_proceed_from_table(self):
         """From Step 2 (Table), proceed to Step 3 (Select Doc Type)."""
@@ -604,7 +620,13 @@ class CODSMainWindow(QMainWindow):
 
         default_court = storage_service.get_default_court_name()
 
-        if self.is_online_report:
+        if doc_type == "officer_report":
+            if self.selected_row_data and self.mapping:
+                self.page_officer_form.load_case_row(self.selected_row_data, self.mapping)
+            if not self.page_officer_form.txt_court_name.text().strip() and default_court:
+                self.page_officer_form.txt_court_name.setText(default_court)
+            self.page_officer_form.set_form_section(0)
+        elif self.is_online_report:
             if self.selected_row_data and self.mapping:
                 self.page_online_form.load_case_row(self.selected_row_data, self.mapping)
             if not self.page_online_form.txt_court_name.text().strip() and default_court:
@@ -644,6 +666,8 @@ class CODSMainWindow(QMainWindow):
         dlg.exec()
         if hasattr(self.page_form, 'signatories_widget'):
             self.page_form.signatories_widget.refresh_chips()
+        if hasattr(self, 'page_officer_form'):
+            self.page_officer_form.refresh_preset_roles()
 
     def handle_court_saved_as_default(self, court_name: str):
         """React to court name saved from form page."""
@@ -651,12 +675,19 @@ class CODSMainWindow(QMainWindow):
         if hasattr(self.sidebar, 'refresh_court_badge'):
             self.sidebar.refresh_court_badge(court_name)
 
+    def handle_owner_saved_as_default(self, owner_name: str, owner_position: str):
+        """React to owner name/position saved as default from OfficerReportFormPage."""
+        self.page_menu.update_court_description()
+
     def open_court_settings(self):
         dlg = CourtSettingsDialog(self)
         if dlg.exec():
             default_court = storage_service.get_default_court_name()
             self.page_menu.update_court_description(default_court)
             self.page_form.txt_court_name.setText(default_court)
+            if hasattr(self, 'page_officer_form'):
+                self.page_officer_form.txt_court_name.setText(default_court)
+                self.page_officer_form.refresh_default_owner()
             if hasattr(self.sidebar, 'refresh_court_badge'):
                 self.sidebar.refresh_court_badge(default_court)
 
@@ -701,9 +732,13 @@ class CODSMainWindow(QMainWindow):
             return
 
         tut_key, page = key_map[step_idx]
-        if step_idx == 4 and getattr(self, 'is_online_report', False):
-            page = self.page_online_form
-            tut_key = "step_online_form"
+        if step_idx == 4:
+            if self.current_doc_type == "officer_report":
+                page = self.page_officer_form
+                tut_key = "step_officer_form"
+            elif getattr(self, 'is_online_report', False):
+                page = self.page_online_form
+                tut_key = "step_online_form"
 
         if not force and storage_service.is_tutorial_completed(tut_key):
             return

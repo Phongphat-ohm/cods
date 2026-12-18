@@ -16,6 +16,7 @@ from ui.components.form_sections.compromise_details_section import (
 )
 from ui.components.form_sections.paragraphs_section import ParagraphsSectionWidget
 from ui.components.form_sections.dynamic_variables_panel import DynamicVariablesPanel
+from ui.components.form_sections.owner_info_section import OwnerInfoSectionWidget
 
 __all__ = [
     "CaseInfoSectionWidget",
@@ -23,6 +24,7 @@ __all__ = [
     "CompromiseDetailsWidget",
     "ParagraphsSectionWidget",
     "DynamicVariablesPanel",
+    "OwnerInfoSectionWidget",
     "COMMON_HEARING_PURPOSES",
     "COMMON_COURTS",
     "COMMON_COMPROMISE_SUBJECTS",

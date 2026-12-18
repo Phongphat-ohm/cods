@@ -154,7 +154,7 @@ class MenuPage(QWidget):
 
         h_pills_1 = QHBoxLayout()
         h_pills_1.setSpacing(6)
-        for p_text in ["นำเข้าตารางนัด Excel (.xlsx)", "รายงานกระบวนพิจารณา", "คำพิพากษาตามยอม", "ส่งออกไฟล์ Word (.docx)"]:
+        for p_text in ["นำเข้าตารางนัด Excel (.xlsx)", "รายงานกระบวนพิจารณา", "คำพิพากษาตามยอม", "รายงานเจ้าหน้าที่", "ส่งออกไฟล์ Word (.docx)"]:
             lbl_p = QLabel(p_text)
             lbl_p.setObjectName("docTypeFeaturePill")
             h_pills_1.addWidget(lbl_p)
@@ -390,11 +390,24 @@ class MenuPage(QWidget):
     def update_court_description(self, court_name=None):
         c = court_name if court_name is not None else storage_service.get_default_court_name()
         plat = storage_service.get_default_online_platform() or "Google Meet"
+        o_name = storage_service.get_default_owner_name()
+        o_pos = storage_service.get_default_owner_position()
+
+        owner_part = ""
+        if o_name and o_pos:
+            owner_part = f" • เจ้าหน้าที่: {o_name} ({o_pos})"
+        elif o_name:
+            owner_part = f" • เจ้าหน้าที่: {o_name}"
+        elif o_pos:
+            owner_part = f" • ตำแหน่ง: {o_pos}"
+        else:
+            owner_part = " • ยังไม่ได้กำหนดข้อมูลเจ้าหน้าที่"
+
         if c:
-            self.lbl_menu_court_desc.setText(f"ศาลเริ่มต้น: '{c}' • ประชุมออนไลน์: {plat} (แสดงในแบบฟอร์มให้อัตโนมัติ)")
+            self.lbl_menu_court_desc.setText(f"ศาลเริ่มต้น: '{c}' • ประชุมออนไลน์: {plat}{owner_part}")
             self.lbl_menu_court_desc.setStyleSheet("font-size: 13px; color: #16a34a; font-weight: 500;")
         else:
-            self.lbl_menu_court_desc.setText(f"ยังไม่ได้กำหนดชื่อศาลเริ่มต้น • ประชุมออนไลน์: {plat} (คลิกเพื่อกำหนดค่า)")
+            self.lbl_menu_court_desc.setText(f"ยังไม่ได้กำหนดชื่อศาลเริ่มต้น • ประชุมออนไลน์: {plat}{owner_part}")
             self.lbl_menu_court_desc.setStyleSheet("font-size: 13px; color: #475569;")
 
     def get_tutorial_steps(self):

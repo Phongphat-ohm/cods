@@ -55,7 +55,13 @@ from services.storage_service import (
     get_logo_path,
     get_default_online_platform,
     set_default_online_platform,
-    get_online_platforms
+    get_online_platforms,
+    get_default_owner_name,
+    set_default_owner_name,
+    get_default_owner_position,
+    set_default_owner_position,
+    get_officer_report_show_signatories,
+    set_officer_report_show_signatories
 )
 
 __all__ = [
@@ -112,5 +118,11 @@ __all__ = [
     "get_logo_path",
     "get_default_online_platform",
     "set_default_online_platform",
-    "get_online_platforms"
+    "get_online_platforms",
+    "get_default_owner_name",
+    "set_default_owner_name",
+    "get_default_owner_position",
+    "set_default_owner_position",
+    "get_officer_report_show_signatories",
+    "set_officer_report_show_signatories"
 ]

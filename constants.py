@@ -155,3 +155,14 @@ DEFAULT_ONLINE_PLATFORMS = [
     "Webex Meetings",
 ]
 
+# Standard reporting officer positions for Form 23 (รายงานเจ้าหน้าที่)
+COMMON_OWNER_POSITIONS = [
+    "นิติกร",
+    "นิติกรปฏิบัติการ",
+    "นิติกรชำนาญการ",
+    "เจ้าพนักงานศาลยุติธรรมปฏิบัติการ",
+    "เจ้าพนักงานศาลยุติธรรมชำนาญการ",
+    "เจ้าพนักงานคดี",
+]
+
+

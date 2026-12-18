@@ -915,6 +915,80 @@ def get_online_platforms() -> List[str]:
     return res
 
 
+def get_default_owner_name() -> str:
+    """Get the saved default reporting officer name (owner_name), or empty string if not configured."""
+    init_db()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT value FROM app_config WHERE key = 'default_owner_name'")
+        row = cursor.fetchone()
+        return str(row["value"]).strip() if row else ""
+
+
+def set_default_owner_name(owner_name: str) -> bool:
+    """Save the default reporting officer name (owner_name) to SQLite configuration."""
+    name_clean = str(owner_name).strip()
+    init_db()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO app_config (key, value, updated_at)
+            VALUES ('default_owner_name', ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+        """, (name_clean,))
+        return True
+
+
+def get_default_owner_position() -> str:
+    """Get the saved default reporting officer position (owner_position), or empty string if not configured."""
+    init_db()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT value FROM app_config WHERE key = 'default_owner_position'")
+        row = cursor.fetchone()
+        return str(row["value"]).strip() if row else ""
+
+
+def set_default_owner_position(owner_position: str) -> bool:
+    """Save the default reporting officer position (owner_position) to SQLite configuration."""
+    pos_clean = str(owner_position).strip()
+    init_db()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO app_config (key, value, updated_at)
+            VALUES ('default_owner_position', ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+        """, (pos_clean,))
+        return True
+
+
+def get_officer_report_show_signatories() -> bool:
+    """Get whether the bottom signatories block is shown by default in Officer Report (defaults to True)."""
+    init_db()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT value FROM app_config WHERE key = 'officer_report_show_signatories'")
+        row = cursor.fetchone()
+        if not row:
+            return True
+        return str(row["value"]).strip().lower() in ("1", "true", "yes", "on")
+
+
+def set_officer_report_show_signatories(show: bool) -> bool:
+    """Persist whether the bottom signatories block is shown in Officer Report."""
+    val = "true" if show else "false"
+    init_db()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO app_config (key, value, updated_at)
+            VALUES ('officer_report_show_signatories', ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+        """, (val,))
+        return True
+
+
 # ================= Tutorial & Onboarding State =================
 
 

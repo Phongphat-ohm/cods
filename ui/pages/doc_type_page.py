@@ -189,7 +189,7 @@ class DocTypePage(QWidget):
     """Step 3: Choose document type for the selected case."""
 
     back_requested = Signal()
-    doc_type_selected = Signal(str, bool)  # (doc_type: "report"|"compromise", is_online: bool)
+    doc_type_selected = Signal(str, bool)  # (doc_type: "report"|"compromise"|"officer_report", is_online: bool)
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -313,6 +313,22 @@ class DocTypePage(QWidget):
         self.card_comp.chosen.connect(lambda: self.select_doc_type("compromise"))
         cards_layout.addWidget(self.card_comp, 1)
 
+        # Card 3: รายงานเจ้าหน้าที่ (ตกลงกันได้) — แบบพิมพ์ ๒๓
+        self.card_officer = SelectableDocTypeCard(
+            title="รายงานเจ้าหน้าที่ (ตกลงกันได้)",
+            badge_text="แบบพิมพ์ ๒๓",
+            icon_name="clipboard-list",
+            desc="จัดทำรายงานเจ้าหน้าที่เสนอผู้พิพากษา ระบุชื่อ-ตำแหน่งเจ้าหน้าที่ผู้รายงาน ย่อหน้าข้อความ และเลือกแสดงหรือซ่อนช่องลายเซ็นด้านล่างได้",
+            features=[
+                "ดึงชื่อ-ตำแหน่งเจ้าหน้าที่เริ่มต้นอัตโนมัติจากการตั้งค่า",
+                "เลือกเปิด-ปิดการแสดงช่องลายเซ็นด้านล่างสุดได้",
+                "รองรับคลัง Template ย่อหน้าและส่งออกไฟล์ Word (.docx)"
+            ],
+            btn_text="สร้างรายงานเจ้าหน้าที่"
+        )
+        self.card_officer.chosen.connect(lambda: self.select_doc_type("officer_report"))
+        cards_layout.addWidget(self.card_officer, 1)
+
         layout.addLayout(cards_layout, 1)
         layout.addStretch()
 
@@ -387,12 +403,18 @@ class DocTypePage(QWidget):
             self.chk_online.blockSignals(False)
             self.is_online_report = is_online
 
-        if doc_type == "compromise":
-            self.card_comp.set_active(True)
-            self.card_report.set_active(False)
-        else:
-            self.card_report.set_active(True)
-            self.card_comp.set_active(False)
+        self.card_report.set_active(doc_type == "report")
+        self.card_comp.set_active(doc_type == "compromise")
+        if hasattr(self, 'card_officer'):
+            self.card_officer.set_active(doc_type == "officer_report")
+
+    def cycle_doc_type(self, delta: int = 1) -> str:
+        """Cycle selection highlight across the 3 document type cards without immediately navigating."""
+        order = ["report", "compromise", "officer_report"]
+        curr = self.selected_type if self.selected_type in order else "report"
+        nxt = order[(order.index(curr) + delta) % len(order)]
+        self.set_selected_type(nxt)
+        return nxt
 
     def select_doc_type(self, doc_type: str):
         self.set_selected_type(doc_type)
@@ -428,4 +450,13 @@ class DocTypePage(QWidget):
                 preferred_position="bottom"
             )
         )
+        if hasattr(self, 'card_officer') and self.card_officer is not None:
+            steps.append(
+                TutorialStep(
+                    target=self.card_officer,
+                    title="รายงานเจ้าหน้าที่ (ตกลงกันได้) — แบบพิมพ์ ๒๓",
+                    description="สำหรับจัดทำรายงานเจ้าหน้าที่เสนอผู้พิพากษา ดึงชื่อและตำแหน่งเจ้าหน้าที่เริ่มต้นอัตโนมัติ และเลือกเปิด/ปิดช่องลายเซ็นด้านล่างสุดได้",
+                    preferred_position="bottom"
+                )
+            )
         return steps

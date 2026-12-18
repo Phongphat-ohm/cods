@@ -96,6 +96,37 @@ TEMPLATE_DEFINITIONS: Dict[str, Dict[str, Any]] = {
             "refund_total": "จำนวนเงินค่าขึ้นศาลที่สั่งคืน"
         },
         "required_loops": {}
+    },
+    "officer_report": {
+        "filename": "รายงานเจ้าหน้าที่ ตกลงกันได้.docx",
+        "display_name": "รายงานเจ้าหน้าที่ (ตกลงกันได้) — แบบพิมพ์ ๒๓",
+        "required_variables": {
+            "case_black_no": "คดีหมายเลขดำที่",
+            "case_red_no": "คดีหมายเลขแดงที่",
+            "court_name": "ชื่อศาล",
+            "date": "วันที่ (หรือ day, d)",
+            "month": "เดือน",
+            "year": "ปี พ.ศ.",
+            "case_type": "ประเภทความ (เช่น ผบ., แพ่ง)",
+            "plaintiff_name": "ชื่อโจทก์",
+            "defendant_name": "ชื่อจำเลย",
+            "owner_name": "ชื่อ-สกุลเจ้าหน้าที่ผู้รายงาน",
+            "owner_position": "ตำแหน่งเจ้าหน้าที่ผู้รายงาน",
+        },
+        "required_loops": {
+            "paragraphs": {
+                "start": "#paragraphs",
+                "end": "/paragraphs",
+                "inner": ".",
+                "description": "บล็อกวนซ้ำย่อหน้ารายงานเจ้าหน้าที่ ({{#paragraphs}} ... {{/paragraphs}}) สำหรับใส่เนื้อหารายงานเพิ่มเติม"
+            },
+            "signatories": {
+                "start": "#signatories",
+                "end": "/signatories",
+                "inner": "position",
+                "description": "บล็อกวนซ้ำช่องลายเซ็นด้านล่างสุด ({#signatories} ... {/signatories}) ซึ่งเลือกแสดงหรือซ่อนได้ในหน้าฟอร์ม"
+            }
+        }
     }
 }
 
