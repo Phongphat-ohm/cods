@@ -232,6 +232,47 @@ class TestOfficerReport(unittest.TestCase):
         self.assertEqual(form.owner_info_widget.txt_owner_name.text(), "นายเจ้าหน้าที่")
         self.assertEqual(form.owner_info_widget.txt_owner_position.text(), "นิติกร")
 
+    def test_quick_switch_bar_visibility_and_carryover(self):
+        from ui.components.doc_type_quick_switch import DocTypeQuickSwitchBar
+        from ui.main_window import CODSMainWindow
+
+        bar = DocTypeQuickSwitchBar("report")
+        self.assertEqual(bar.visible_target_types(), ["compromise", "officer_report"])
+
+        bar.set_current_doc_type("online_report")
+        self.assertEqual(bar.visible_target_types(), ["compromise", "officer_report"])
+
+        bar.set_current_doc_type("compromise")
+        self.assertEqual(bar.visible_target_types(), ["report", "officer_report"])
+
+        bar.set_current_doc_type("officer_report")
+        self.assertEqual(bar.visible_target_types(), ["compromise", "report"])
+
+        # End-to-end quick switch in CODSMainWindow with edited case carryover
+        win = CODSMainWindow()
+        win.excel_rows = [{"คดีดำ": "ผบE100/2569", "โจทก์": "โจทก์เดิม", "จำเลย": "จำเลยเดิม"}]
+        win.mapping = {"case_black_no": "คดีดำ", "plaintiff_name": "โจทก์", "defendant_name": "จำเลย"}
+        win.selected_row_data = win.excel_rows[0]
+        win.handle_doc_type_selected("report", is_online=False)
+
+        # User edits case_black_no and plaintiff_name before quick-switching
+        win.page_form.case_info_widget.txt_case_black.setText("ผบE999/2569")
+        win.page_form.case_info_widget.txt_plaintiff.setText("โจทก์แก้ไขแล้ว")
+        win.handle_quick_switch_doc_type("officer_report")
+
+        self.assertEqual(win.current_doc_type, "officer_report")
+        self.assertIs(win._get_active_form_page(), win.page_officer_form)
+        self.assertEqual(win.page_officer_form.case_info_widget.txt_case_black.text(), "ผบE999/2569")
+        self.assertEqual(win.page_officer_form.case_info_widget.txt_plaintiff.text(), "โจทก์แก้ไขแล้ว")
+        self.assertEqual(win.page_officer_form.quick_switch_bar.visible_target_types(), ["compromise", "report"])
+
+        # Switch from officer_report -> compromise
+        win.handle_quick_switch_doc_type("compromise")
+        self.assertEqual(win.current_doc_type, "compromise")
+        self.assertEqual(win.page_form.quick_switch_bar.visible_target_types(), ["report", "officer_report"])
+        self.assertEqual(win.page_form.case_info_widget.txt_case_black.text(), "ผบE999/2569")
+        win.close()
+
 
 if __name__ == "__main__":
     unittest.main()

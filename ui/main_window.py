@@ -127,6 +127,7 @@ class CODSMainWindow(QMainWindow):
         self.page_form.back_to_table_requested.connect(lambda: self.go_to_step(2))
         self.page_form.bench_manager_requested.connect(self.open_bench_manager)
         self.page_form.court_saved_as_default.connect(self.handle_court_saved_as_default)
+        self.page_form.quick_switch_doc_type_requested.connect(self.handle_quick_switch_doc_type)
         self.stacked_widget.addWidget(self.page_form)
 
         # Page 4 (Online): Dedicated Form for Online Proceedings Report (รายงานออนไลน์)
@@ -135,6 +136,7 @@ class CODSMainWindow(QMainWindow):
         self.page_online_form.back_to_table_requested.connect(lambda: self.go_to_step(2))
         self.page_online_form.bench_manager_requested.connect(self.open_bench_manager)
         self.page_online_form.court_saved_as_default.connect(self.handle_court_saved_as_default)
+        self.page_online_form.quick_switch_doc_type_requested.connect(self.handle_quick_switch_doc_type)
         self.stacked_widget.addWidget(self.page_online_form)
 
         # Page 4 (Officer Report): Dedicated Form for Form 23 (รายงานเจ้าหน้าที่ ตกลงกันได้)
@@ -143,6 +145,7 @@ class CODSMainWindow(QMainWindow):
         self.page_officer_form.back_to_table_requested.connect(lambda: self.go_to_step(2))
         self.page_officer_form.court_saved_as_default.connect(self.handle_court_saved_as_default)
         self.page_officer_form.owner_saved_as_default.connect(self.handle_owner_saved_as_default)
+        self.page_officer_form.quick_switch_doc_type_requested.connect(self.handle_quick_switch_doc_type)
         self.stacked_widget.addWidget(self.page_officer_form)
 
         content_layout.addWidget(self.stacked_widget, 1)
@@ -351,6 +354,7 @@ class CODSMainWindow(QMainWindow):
         if modifiers == Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_4:
             if self.selected_row_data:
                 self.go_to_step(4)
+
                 event.accept()
                 return
             else:
@@ -641,6 +645,62 @@ class CODSMainWindow(QMainWindow):
             self.page_form.set_form_section(0)
 
         self.go_to_step(4)
+
+    def handle_quick_switch_doc_type(self, target_doc_type: str):
+        """Quick-switch directly between Step 4 document types while preserving edited case metadata."""
+        source_form = self._get_active_form_page()
+
+        # Prompt confirmation only if the user already entered paragraphs/signatories
+        if hasattr(source_form, 'has_unsaved_content') and source_form.has_unsaved_content():
+            doc_labels = {
+                "report": "รายงานกระบวนพิจารณา",
+                "compromise": "คำพิพากษาตามยอม",
+                "officer_report": "รายงานเจ้าหน้าที่",
+            }
+            target_label = doc_labels.get(target_doc_type, target_doc_type)
+            reply = QMessageBox.question(
+                self,
+                "ยืนยันการสลับประเภทเอกสาร",
+                f"ท่านมีข้อมูลย่อหน้าหรือรายชื่อที่กรอกค้างไว้ในหน้าปัจจุบัน\n"
+                f"ต้องการสลับไปยัง '{target_label}' หรือไม่?\n"
+                f"(ข้อมูลคดีที่แก้ไขล่าสุดในส่วนที่ 1 จะถูกถ่ายโอนตามไปด้วย)",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+
+        # Snapshot edited case metadata (and bench judges if available) from source form
+        edited_case = {}
+        if hasattr(source_form, 'case_info_widget'):
+            edited_case = source_form.case_info_widget.get_case_data()
+
+        edited_judges = None
+        if hasattr(source_form, 'bench_widget'):
+            j1 = source_form.bench_widget.txt_judge1.text().strip()
+            j2 = source_form.bench_widget.txt_judge2.text().strip()
+            if j1 or j2:
+                edited_judges = (j1, j2)
+
+        # Switch to target document type (normal mode when targeting 'report')
+        self.handle_doc_type_selected(target_doc_type, is_online=False)
+
+        # Re-apply edited case metadata to the destination form
+        target_form = self._get_active_form_page()
+        if edited_case and hasattr(target_form, 'case_info_widget'):
+            target_form.case_info_widget.apply_case_data(edited_case)
+            # Keep compromise date aligned with edited hearing date when switching into compromise
+            if target_doc_type == "compromise" and hasattr(target_form, 'compromise_widget'):
+                h_date = edited_case.get("hearing_date", "")
+                if h_date:
+                    target_form.compromise_widget.set_compromise_date(h_date, emit_signal=False)
+
+        if edited_judges and hasattr(target_form, 'bench_widget'):
+            j1, j2 = edited_judges
+            if j1:
+                target_form.bench_widget.txt_judge1.setText(j1)
+            if j2:
+                target_form.bench_widget.txt_judge2.setText(j2)
 
     # -------------------------------------------------------------------------
     # Dialog Openers

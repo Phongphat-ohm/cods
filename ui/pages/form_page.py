@@ -41,6 +41,7 @@ from ui.components.form_sections import (
     DynamicVariablesPanel
 )
 from ui.components.paragraph_card import ParagraphCard
+from ui.components.doc_type_quick_switch import DocTypeQuickSwitchBar
 
 
 class FormPage(QWidget):
@@ -50,6 +51,7 @@ class FormPage(QWidget):
     back_to_table_requested = Signal()
     bench_manager_requested = Signal()
     court_saved_as_default = Signal(str)
+    quick_switch_doc_type_requested = Signal(str)
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -72,6 +74,10 @@ class FormPage(QWidget):
         self.lbl_page_title.setObjectName("stepPageTitle")
         header_layout.addWidget(self.lbl_page_title)
         header_layout.addStretch()
+
+        self.quick_switch_bar = DocTypeQuickSwitchBar(self.doc_type, self)
+        self.quick_switch_bar.switch_requested.connect(self.quick_switch_doc_type_requested.emit)
+        header_layout.addWidget(self.quick_switch_bar)
 
         btn_back_doctype = QPushButton("เปลี่ยนประเภทเอกสาร")
         btn_back_doctype.setObjectName("secondaryButton")
@@ -569,6 +575,8 @@ class FormPage(QWidget):
 
     def set_doc_type(self, doc_type: str):
         self.doc_type = doc_type
+        if hasattr(self, 'quick_switch_bar'):
+            self.quick_switch_bar.set_current_doc_type(doc_type)
         if doc_type == "compromise":
             self.lbl_page_title.setText("ขั้นตอนที่ 4: จัดทำคำพิพากษาตามยอม (สัญญาประนีประนอมยอมความ)")
             self.btn_sec_tab1.setText("1. ข้อมูลคดี & องค์คณะ")

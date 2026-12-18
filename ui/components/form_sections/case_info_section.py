@@ -440,6 +440,29 @@ class CaseInfoSectionWidget(QWidget):
             "defendant_name": self.txt_defendant.text().strip(),
         }
 
+    def apply_case_data(self, data: Dict[str, str]):
+        """Apply edited case metadata (e.g. when quick-switching between document types)."""
+        if not data:
+            return
+        if "case_black_no" in data:
+            self.txt_case_black.setText(data.get("case_black_no", ""))
+        if "case_red_no" in data:
+            self.txt_case_red.setText(data.get("case_red_no", ""))
+        if "court_name" in data:
+            self.txt_court_name.setText(data.get("court_name", ""))
+        if "case_type" in data:
+            self.txt_case_type.setText(data.get("case_type", ""))
+        if "hearing_purpose" in data:
+            self.txt_hearing_purpose.setText(data.get("hearing_purpose", ""))
+        if "hearing_date" in data:
+            self.set_hearing_date(data.get("hearing_date", ""), emit_signal=False)
+        if "hearing_time" in data:
+            self.txt_time.setText(data.get("hearing_time", ""))
+        if "plaintiff_name" in data:
+            self.txt_plaintiff.setText(data.get("plaintiff_name", ""))
+        if "defendant_name" in data:
+            self.txt_defendant.setText(data.get("defendant_name", ""))
+
     def focus_first_empty_field(self):
         if not self.txt_case_black.text().strip():
             self.txt_case_black.setFocus()

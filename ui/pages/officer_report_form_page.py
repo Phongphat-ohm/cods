@@ -30,6 +30,7 @@ from ui.components.form_sections import (
     DynamicVariablesPanel,
 )
 from ui.components.paragraph_card import ParagraphCard
+from ui.components.doc_type_quick_switch import DocTypeQuickSwitchBar
 
 
 class OfficerReportFormPage(QWidget):
@@ -39,6 +40,7 @@ class OfficerReportFormPage(QWidget):
     back_to_table_requested = Signal()
     court_saved_as_default = Signal(str)
     owner_saved_as_default = Signal(str, str)
+    quick_switch_doc_type_requested = Signal(str)
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -60,6 +62,10 @@ class OfficerReportFormPage(QWidget):
         self.lbl_page_title.setObjectName("stepPageTitle")
         header_layout.addWidget(self.lbl_page_title)
         header_layout.addStretch()
+
+        self.quick_switch_bar = DocTypeQuickSwitchBar("officer_report", self)
+        self.quick_switch_bar.switch_requested.connect(self.quick_switch_doc_type_requested.emit)
+        header_layout.addWidget(self.quick_switch_bar)
 
         btn_back_doctype = QPushButton("เปลี่ยนประเภทเอกสาร")
         btn_back_doctype.setObjectName("secondaryButton")
