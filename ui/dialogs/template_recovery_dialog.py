@@ -397,9 +397,6 @@ class TemplateRecoveryDialog(QDialog):
     def open_template_folder(self):
         tpl_dir = storage_service.get_templates_dir()
         if os.path.exists(tpl_dir):
-            if os.name == 'nt':
-                os.startfile(tpl_dir)
-            else:
-                subprocess.Popen(['xdg-open', tpl_dir])
+            storage_service.open_folder_in_explorer(tpl_dir)
         else:
             QMessageBox.warning(self, "แจ้งเตือน", f"ไม่พบโฟลเดอร์: {tpl_dir}")

@@ -1026,3 +1026,225 @@ def clear_recent_files() -> bool:
         cursor.execute("DELETE FROM recent_files")
         return True
 
+
+_CODS_EXPLORER_HWND: Optional[int] = None
+
+_CODS_EXPLORER_PS_SCRIPT = r"""
+$ErrorActionPreference = 'SilentlyContinue'
+$folder = $env:CODS_EXP_FOLDER
+$fileName = $env:CODS_EXP_FILE
+$trackedHwnd = 0
+[int64]::TryParse($env:CODS_EXP_HWND, [ref]$trackedHwnd) | Out-Null
+
+function Normalize-WinPath([string]$p) {
+    if (-not $p) { return '' }
+    return $p.TrimEnd('\').ToLowerInvariant()
+}
+
+function Select-TargetFile($win, [string]$name) {
+    if (-not $name -or -not $win) { return }
+    for ($i = 0; $i -lt 25; $i++) {
+        try {
+            $doc = $win.Document
+            if ($doc -and $doc.Folder) {
+                $item = $doc.Folder.ParseName($name)
+                if ($item) {
+                    # 29 = SVSI_SELECT(1) | SVSI_DESELECTOTHERS(4) | SVSI_ENSUREVISIBLE(8) | SVSI_FOCUSED(16)
+                    $doc.SelectItem($item, 29)
+                    return
+                }
+            }
+        } catch {}
+        Start-Sleep -Milliseconds 60
+    }
+}
+
+$shell = New-Object -ComObject Shell.Application
+$normTarget = Normalize-WinPath $folder
+$targetWin = $null
+
+# 1. Reuse ONLY the tracked CODS-owned Explorer window (never touch user's own Explorer windows)
+if ($trackedHwnd -gt 0) {
+    foreach ($w in @($shell.Windows())) {
+        try {
+            if ([int64]$w.HWND -eq $trackedHwnd) {
+                $targetWin = $w
+                break
+            }
+        } catch {}
+    }
+}
+
+if ($targetWin) {
+    $currPath = ''
+    try { $currPath = Normalize-WinPath $targetWin.Document.Folder.Self.Path } catch {}
+    if ($currPath -ne $normTarget) {
+        $targetWin.Navigate2($folder)
+        for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 60
+            try {
+                if (-not $targetWin.Busy -and $targetWin.ReadyState -eq 4) {
+                    $pNow = Normalize-WinPath $targetWin.Document.Folder.Self.Path
+                    if ($pNow -eq $normTarget) { break }
+                }
+            } catch {}
+        }
+    }
+    if ($fileName) {
+        Select-TargetFile $targetWin $fileName
+    }
+    Write-Output ("HWND:" + [int64]$targetWin.HWND)
+    exit 0
+}
+
+# 2. First time (or CODS Explorer was closed): open ONE dedicated new window (/n,) and tag its HWND
+$before = @{}
+foreach ($w in @($shell.Windows())) {
+    try { $before[[int64]$w.HWND] = $true } catch {}
+}
+
+Start-Process -FilePath "explorer.exe" -ArgumentList ('/n,"' + $folder + '"')
+
+$newWin = $null
+for ($i = 0; $i -lt 50; $i++) {
+    Start-Sleep -Milliseconds 70
+    foreach ($w in @($shell.Windows())) {
+        try {
+            $h = [int64]$w.HWND
+            if ($h -gt 0 -and -not $before.ContainsKey($h)) {
+                $pNow = ''
+                try { $pNow = Normalize-WinPath $w.Document.Folder.Self.Path } catch {}
+                if ($pNow -eq $normTarget -or $i -ge 20) {
+                    $newWin = $w
+                    break
+                }
+            }
+        } catch {}
+    }
+    if ($newWin) { break }
+}
+
+if ($newWin) {
+    if ($fileName) {
+        Select-TargetFile $newWin $fileName
+    }
+    Write-Output ("HWND:" + [int64]$newWin.HWND)
+}
+"""
+
+
+def _bring_hwnd_to_front(hwnd: int) -> None:
+    """Restore (if minimized) and bring a specific Windows HWND to foreground."""
+    if sys.platform != "win32" or not hwnd:
+        return
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        SW_RESTORE = 9
+        SW_SHOW = 5
+        if user32.IsIconic(ctypes.c_void_p(hwnd)):
+            user32.ShowWindow(ctypes.c_void_p(hwnd), SW_RESTORE)
+        else:
+            user32.ShowWindow(ctypes.c_void_p(hwnd), SW_SHOW)
+        user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
+    except Exception:
+        pass
+
+
+def _open_in_dedicated_explorer(folder_path: str, select_filename: str = "") -> bool:
+    """
+    Open or reuse CODS's dedicated File Explorer window (tracked by _CODS_EXPLORER_HWND).
+    Never hijacks Explorer windows opened by the user outside CODS.
+    """
+    global _CODS_EXPLORER_HWND
+    if sys.platform != "win32":
+        return False
+
+    norm_folder = os.path.normpath(os.path.abspath(folder_path))
+    if not os.path.isdir(norm_folder):
+        return False
+
+    try:
+        import base64
+        import subprocess
+
+        encoded_cmd = base64.b64encode(_CODS_EXPLORER_PS_SCRIPT.encode("utf-16le")).decode("ascii")
+        env = os.environ.copy()
+        env["CODS_EXP_FOLDER"] = norm_folder
+        env["CODS_EXP_FILE"] = select_filename or ""
+        env["CODS_EXP_HWND"] = str(_CODS_EXPLORER_HWND or 0)
+
+        creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        res = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded_cmd],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=8,
+            creationflags=creation_flags,
+        )
+        for line in (res.stdout or "").splitlines():
+            line = line.strip()
+            if line.startswith("HWND:"):
+                hwnd = int(line.split(":", 1)[1].strip())
+                if hwnd > 0:
+                    _CODS_EXPLORER_HWND = hwnd
+                    _bring_hwnd_to_front(hwnd)
+                    return True
+    except Exception:
+        pass
+
+    return False
+
+
+def open_folder_in_explorer(folder_path: str) -> None:
+    """Open a directory using CODS's dedicated File Explorer window."""
+    norm_folder = os.path.normpath(os.path.abspath(folder_path))
+    if not os.path.exists(norm_folder):
+        return
+
+    if sys.platform == "win32":
+        if _open_in_dedicated_explorer(norm_folder, ""):
+            return
+        try:
+            os.startfile(norm_folder)
+            return
+        except Exception:
+            pass
+    else:
+        try:
+            import subprocess
+            subprocess.Popen(["xdg-open", norm_folder])
+        except Exception:
+            pass
+
+
+def reveal_file_in_explorer(file_path: str) -> None:
+    """
+    Open CODS's dedicated File Explorer window, navigate directly to the file's directory,
+    and select (focus) the file. Reuses the same CODS-tagged Explorer window on subsequent calls.
+    """
+    norm_file = os.path.normpath(os.path.abspath(file_path))
+    folder = os.path.dirname(norm_file)
+
+    if not os.path.exists(norm_file):
+        if os.path.exists(folder):
+            open_folder_in_explorer(folder)
+        return
+
+    if sys.platform == "win32":
+        if _open_in_dedicated_explorer(folder, os.path.basename(norm_file)):
+            return
+
+        # Fallback: unquoted /select, with quoted path so explorer.exe parses spaces properly
+        try:
+            import subprocess
+            subprocess.Popen(f'explorer /select,"{norm_file}"')
+            return
+        except Exception:
+            pass
+
+    if os.path.exists(folder):
+        os.startfile(folder)
+
+

@@ -26,9 +26,11 @@ from services.docx_service import (
     generate_compromise_docx,
     format_attendees_summary
 )
-from services.template_variable_service import parse_variable_tag, get_variable_replace_pattern
+from services.template_variable_service import (
+    parse_variable_tag, get_variable_replace_pattern, parse_thai_date_components
+)
 from services import storage_service
-from services.icon_service import get_icon
+from services.icon_service import get_icon, get_pixmap
 from ui.dialogs.template_select_dialog import TemplateSelectDialog
 from ui.components.signatories_manager import SignatoriesManagerWidget
 from ui.components.form_sections import (
@@ -385,8 +387,8 @@ class FormPage(QWidget):
         scroll_sec3_comp.setObjectName("scrollArea")
         container_sec3_comp = QWidget()
         lay_sec3_comp = QVBoxLayout(container_sec3_comp)
-        lay_sec3_comp.setContentsMargins(18, 16, 18, 16)
-        lay_sec3_comp.setSpacing(14)
+        lay_sec3_comp.setContentsMargins(24, 18, 24, 18)
+        lay_sec3_comp.setSpacing(16)
 
         # Dynamic Variables Panel for Compromise (headless/hidden to avoid redundant top panel)
         self.dynamic_variables_panel_comp = DynamicVariablesPanel(self)
@@ -397,25 +399,61 @@ class FormPage(QWidget):
         # 1. Summary Card for Compromise (moved from Section 2 to Section 3)
         lay_sec3_comp.addWidget(self.compromise_widget.summary_card)
 
-        # 2. Notice Card for Compromise
-        comp_notice_frame = QFrame()
-        comp_notice_frame.setObjectName("innerGroupFrame")
-        comp_notice_frame.setStyleSheet("background-color: #f0fdf4; border: 1.5px solid #86efac; border-radius: 8px;")
-        not_lay = QVBoxLayout(comp_notice_frame)
-        not_lay.setContentsMargins(18, 16, 18, 16)
-        not_lay.setSpacing(8)
-
-        lbl_not_title = QLabel("พร้อมสร้างเอกสารคำพิพากษาตามยอม")
-        lbl_not_title.setStyleSheet("font-size: 15px; font-weight: 700; color: #166534;")
-        not_lay.addWidget(lbl_not_title)
-
-        lbl_not_desc = QLabel(
-            "ระบบได้รวมข้อมูลหมายเลขคดี ศาล คู่ความ สัญญาประนีประนอมยอมความ และยอดเงินคืนค่าขึ้นศาลเรียบร้อยแล้ว\n"
-            "ท่านสามารถกดปุ่ม \"สร้างคำพิพากษาตามยอม (.docx)\" ด้านล่างนี้เพื่อสร้างไฟล์ Word ได้ทันที"
+        # 2. Readiness & Quick-Edit Callout Card
+        self.comp_notice_frame = QFrame()
+        self.comp_notice_frame.setObjectName("innerGroupFrame")
+        self.comp_notice_frame.setStyleSheet(
+            "QFrame#innerGroupFrame { background-color: #f0fdf4; border: 1.5px solid #86efac; border-radius: 10px; }"
         )
-        lbl_not_desc.setStyleSheet("font-size: 13.5px; color: #15803d; line-height: 1.5;")
-        not_lay.addWidget(lbl_not_desc)
-        lay_sec3_comp.addWidget(comp_notice_frame)
+        not_lay = QHBoxLayout(self.comp_notice_frame)
+        not_lay.setContentsMargins(20, 16, 20, 16)
+        not_lay.setSpacing(14)
+
+        self.lbl_comp_notice_icon = QLabel()
+        self.lbl_comp_notice_icon.setFixedSize(28, 28)
+        self.lbl_comp_notice_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_comp_notice_icon.setPixmap(get_pixmap("check-circle", color="#15803d", size=24))
+        self.lbl_comp_notice_icon.setStyleSheet("background: transparent; border: none;")
+        not_lay.addWidget(self.lbl_comp_notice_icon, 0, Qt.AlignmentFlag.AlignTop)
+
+        v_not_text = QVBoxLayout()
+        v_not_text.setSpacing(4)
+        self.lbl_comp_notice_title = QLabel("พร้อมสร้างเอกสารคำพิพากษาตามยอม")
+        self.lbl_comp_notice_title.setStyleSheet("font-size: 15px; font-weight: 700; color: #166534; background: transparent; border: none;")
+        v_not_text.addWidget(self.lbl_comp_notice_title)
+
+        self.lbl_comp_notice_desc = QLabel(
+            "ระบบได้รวมข้อมูลหมายเลขคดี ศาล คู่ความ สัญญาประนีประนอมยอมความ และยอดเงินคืนค่าขึ้นศาลเรียบร้อยแล้ว "
+            "ท่านสามารถกดปุ่ม \"สร้างคำพิพากษาตามยอม (.docx)\" ด้านล่างเพื่อสร้างไฟล์ Word ได้ทันที"
+        )
+        self.lbl_comp_notice_desc.setStyleSheet("font-size: 13.5px; color: #15803d; background: transparent; border: none;")
+        self.lbl_comp_notice_desc.setWordWrap(True)
+        v_not_text.addWidget(self.lbl_comp_notice_desc)
+        not_lay.addLayout(v_not_text, 1)
+
+        v_quick_edit = QVBoxLayout()
+        v_quick_edit.setSpacing(6)
+        quick_edit_style = (
+            "QPushButton { background-color: #ffffff; color: #334155; border: 1px solid #cbd5e1; "
+            "border-radius: 6px; padding: 6px 12px; font-size: 12.5px; font-weight: 500; } "
+            "QPushButton:hover { background-color: #f5f3ff; border-color: #c084fc; color: #4c1d95; }"
+        )
+        btn_qe_case = QPushButton("แก้ไขข้อมูลคดี")
+        btn_qe_case.setIcon(get_icon("edit", color="#4c1d95", size=13))
+        btn_qe_case.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        btn_qe_case.setStyleSheet(quick_edit_style)
+        btn_qe_case.clicked.connect(lambda: self.set_form_section(0))
+        v_quick_edit.addWidget(btn_qe_case)
+
+        btn_qe_comp = QPushButton("แก้ไขรายละเอียดตามยอม")
+        btn_qe_comp.setIcon(get_icon("edit", color="#4c1d95", size=13))
+        btn_qe_comp.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        btn_qe_comp.setStyleSheet(quick_edit_style)
+        btn_qe_comp.clicked.connect(lambda: self.set_form_section(1))
+        v_quick_edit.addWidget(btn_qe_comp)
+        not_lay.addLayout(v_quick_edit)
+
+        lay_sec3_comp.addWidget(self.comp_notice_frame)
         lay_sec3_comp.addStretch()
 
         scroll_sec3_comp.setWidget(container_sec3_comp)
@@ -423,6 +461,7 @@ class FormPage(QWidget):
 
         # Bottom Bar Compromise Section 3
         sec3_comp_bottom = QHBoxLayout()
+        sec3_comp_bottom.setSpacing(10)
         btn_c3_back = QPushButton("ย้อนกลับ: ข้อมูลคำพิพากษาตามยอม")
         btn_c3_back.setObjectName("secondaryButton")
         btn_c3_back.setIcon(get_icon("arrow-left", color="#4c1d95", size=16))
@@ -433,6 +472,17 @@ class FormPage(QWidget):
         btn_c3_back.clicked.connect(lambda: self.set_form_section(1))
         sec3_comp_bottom.addWidget(btn_c3_back)
         sec3_comp_bottom.addStretch()
+
+        btn_c3_tpl_check = QPushButton("ตรวจสอบ/กู้คืนแม่แบบ Word")
+        btn_c3_tpl_check.setObjectName("secondaryButton")
+        btn_c3_tpl_check.setIcon(get_icon("shield", color="#4c1d95", size=15))
+        btn_c3_tpl_check.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        btn_c3_tpl_check.setStyleSheet(
+            "QPushButton { border: 1.5px solid #cbd5e1; border-radius: 6px; padding: 9px 14px; font-weight: 500; font-size: 13.5px; background: #ffffff; color: #334155; } "
+            "QPushButton:hover { background-color: #f3e8ff; border-color: #c084fc; color: #4c1d95; }"
+        )
+        btn_c3_tpl_check.clicked.connect(lambda: self.handle_check_or_recover_template("compromise"))
+        sec3_comp_bottom.addWidget(btn_c3_tpl_check)
 
         self.btn_generate_compromise = QPushButton("สร้างคำพิพากษาตามยอม (.docx)")
         self.btn_generate_compromise.setObjectName("generateButton")
@@ -461,6 +511,7 @@ class FormPage(QWidget):
         self.txt_day = self.case_info_widget.txt_day
         self.txt_month = self.case_info_widget.txt_month
         self.txt_year = self.case_info_widget.txt_year
+        self.txt_hearing_date = self.case_info_widget.txt_hearing_date
         self.txt_time = self.case_info_widget.txt_time
         self.txt_plaintiff = self.case_info_widget.txt_plaintiff
         self.txt_defendant = self.case_info_widget.txt_defendant
@@ -476,6 +527,11 @@ class FormPage(QWidget):
 
         self.group_dyn_fields = self.dynamic_variables_panel
         self.group_dyn_fields_comp = self.dynamic_variables_panel_comp
+
+        # Real-time 2-way date sync between Section 1 (Case Info) and Section 2 (Compromise)
+        self._syncing_date = False
+        self.case_info_widget.hearing_date_changed.connect(self._on_case_date_changed)
+        self.compromise_widget.compromise_date_changed.connect(self._on_compromise_date_changed)
 
     # -------------------------------------------------------------------------
     # Backward Compatibility Properties & Delegates
@@ -522,6 +578,13 @@ class FormPage(QWidget):
             self.btn_sec_tab3.setIcon(get_icon("check", color="#4c1d95", size=16))
             self.btn_sec1_next.setText("ต่อไป: ข้อมูลคำพิพากษาตามยอม")
             self.btn_sec1_next.setToolTip("ไปยังขั้นตอนกรอกข้อมูลคำพิพากษาตามยอม [PgDown]")
+            # Align Section 1 and Section 2 date on entering compromise mode
+            sec1_date = self.case_info_widget.get_hearing_date()
+            sec2_date = self.txt_compromise_date.text().strip()
+            if sec1_date and not sec2_date:
+                self.compromise_widget.set_compromise_date(sec1_date, emit_signal=False)
+            elif sec2_date and not sec1_date:
+                self.case_info_widget.set_hearing_date(sec2_date, emit_signal=False)
         else:
             self.lbl_page_title.setText("ขั้นตอนที่ 4: จัดทำรายงานกระบวนพิจารณาคดี")
             self.btn_sec_tab1.setText("1. ข้อมูลคดี & องค์คณะ")
@@ -631,7 +694,50 @@ class FormPage(QWidget):
     def update_bench_status(self, text: str, style: str = ""):
         self.bench_widget.update_bench_status(text, style)
 
+    def _on_case_date_changed(self, text: str):
+        if self._syncing_date or self.doc_type != "compromise":
+            return
+        self._syncing_date = True
+        try:
+            self.compromise_widget.set_compromise_date(text, emit_signal=False)
+        finally:
+            self._syncing_date = False
+
+    def _on_compromise_date_changed(self, text: str):
+        if self._syncing_date:
+            return
+        self._syncing_date = True
+        try:
+            self.case_info_widget.set_hearing_date(text, emit_signal=False)
+        finally:
+            self._syncing_date = False
+
+    def _validate_date_or_warn(self, raw_date: str, target_section: int = 0) -> Optional[tuple]:
+        d, m, y = parse_thai_date_components(raw_date)
+        if not (d and m and y):
+            QMessageBox.warning(
+                self, "รูปแบบวันที่ไม่ถูกต้องหรือกรอกไม่ครบ",
+                "กรุณากรอกวันที่ให้ครบทั้ง วัน เดือน และ พ.ศ.\n\n"
+                "ตัวอย่างรูปแบบที่รองรับ:\n"
+                "• 18 ธันวาคม 2569\n"
+                "• 18 ธ.ค. 69\n"
+                "• 18/12/2569 หรือ 18/12/69"
+            )
+            self.set_form_section(target_section)
+            if target_section == 1 and self.doc_type == "compromise":
+                self.txt_compromise_date.setFocus()
+                self.txt_compromise_date.selectAll()
+            else:
+                self.txt_hearing_date.setFocus()
+                self.txt_hearing_date.selectAll()
+            return None
+        return d, m, y
+
     def fill_compromise_date_from_excel(self):
+        excel_date = getattr(self.case_info_widget, '_case_excel_date', '').strip()
+        if excel_date:
+            self.compromise_widget.set_compromise_date(excel_date, emit_signal=True)
+            return
         self.compromise_widget.fill_compromise_date_from_values(
             self.txt_day.text().strip(),
             self.txt_month.text().strip(),
@@ -655,6 +761,31 @@ class FormPage(QWidget):
         case_data = self.case_info_widget.get_case_data()
         j1, j2 = self.bench_widget.get_judges()
         self.compromise_widget.update_summary(case_data, j1, j2)
+
+        missing = self.compromise_widget.get_missing_required_fields(case_data)
+        if not missing:
+            self.comp_notice_frame.setStyleSheet(
+                "QFrame#innerGroupFrame { background-color: #f0fdf4; border: 1.5px solid #86efac; border-radius: 10px; }"
+            )
+            self.lbl_comp_notice_icon.setPixmap(get_pixmap("check-circle", color="#15803d", size=24))
+            self.lbl_comp_notice_title.setText("พร้อมสร้างเอกสารคำพิพากษาตามยอม")
+            self.lbl_comp_notice_title.setStyleSheet("font-size: 15px; font-weight: 700; color: #166534; background: transparent; border: none;")
+            self.lbl_comp_notice_desc.setText(
+                "ระบบได้รวมข้อมูลหมายเลขคดี ศาล คู่ความ สัญญาประนีประนอมยอมความ และยอดเงินคืนค่าขึ้นศาลเรียบร้อยแล้ว "
+                "ท่านสามารถกดปุ่ม \"สร้างคำพิพากษาตามยอม (.docx)\" ด้านล่างเพื่อสร้างไฟล์ Word ได้ทันที"
+            )
+            self.lbl_comp_notice_desc.setStyleSheet("font-size: 13.5px; color: #15803d; background: transparent; border: none;")
+        else:
+            self.comp_notice_frame.setStyleSheet(
+                "QFrame#innerGroupFrame { background-color: #fffbeb; border: 1.5px solid #fcd34d; border-radius: 10px; }"
+            )
+            self.lbl_comp_notice_icon.setPixmap(get_pixmap("alert-triangle", color="#b45309", size=24))
+            self.lbl_comp_notice_title.setText("ยังมีข้อมูลที่จำเป็นยังไม่ได้กรอก")
+            self.lbl_comp_notice_title.setStyleSheet("font-size: 15px; font-weight: 700; color: #92400e; background: transparent; border: none;")
+            self.lbl_comp_notice_desc.setText(
+                f"กรุณาตรวจสอบและกรอกข้อมูลให้ครบถ้วนก่อนสร้างไฟล์: {', '.join(missing)}"
+            )
+            self.lbl_comp_notice_desc.setStyleSheet("font-size: 13.5px; color: #b45309; background: transparent; border: none;")
 
     def add_paragraph_card(self, initial_text: str = "") -> ParagraphCard:
         card = self.paragraphs_widget.add_paragraph_card(initial_text)
@@ -760,6 +891,15 @@ class FormPage(QWidget):
             self.txt_case_black.setFocus()
             return
 
+        raw_hearing_date = self.case_info_widget.get_hearing_date()
+        if raw_hearing_date:
+            parsed_dt = self._validate_date_or_warn(raw_hearing_date, target_section=0)
+            if parsed_dt is None:
+                return
+            d_val, m_val, y_val = parsed_dt
+        else:
+            d_val, m_val, y_val = "", "", ""
+
         tpl_path = self.get_active_template_path()
         if not tpl_path or not os.path.exists(tpl_path):
             tpl_dir = storage_service.get_templates_dir()
@@ -848,10 +988,10 @@ class FormPage(QWidget):
             'appointment_reason': self.txt_hearing_purpose.text().strip(),
             'appointment_purpose': self.txt_hearing_purpose.text().strip(),
             'นัดมาทำไม': self.txt_hearing_purpose.text().strip(),
-            'day': self.txt_day.text().strip(),
-            'date': self.txt_day.text().strip(),
-            'month': self.txt_month.text().strip(),
-            'year': to_full_buddhist_year(self.txt_year.text().strip()) if self.txt_year.text().strip() else "",
+            'day': d_val,
+            'date': d_val,
+            'month': m_val,
+            'year': y_val,
             'hearing_time': self.txt_time.text().strip(),
             'plaintiff_name': self.txt_plaintiff.text().strip(),
             'defendant_name': self.txt_defendant.text().strip(),
@@ -889,17 +1029,7 @@ class FormPage(QWidget):
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
             )
             if reply == QMessageBox.StandardButton.Yes:
-                norm_file = os.path.normpath(os.path.abspath(save_path))
-                if os.path.exists(norm_file):
-                    try:
-                        subprocess.Popen(['explorer', f'/select,{norm_file}'])
-                    except Exception:
-                        folder = os.path.dirname(norm_file)
-                        os.startfile(folder)
-                else:
-                    folder = os.path.dirname(norm_file)
-                    if os.path.exists(folder):
-                        os.startfile(folder)
+                storage_service.reveal_file_in_explorer(save_path)
         except PermissionError:
             QMessageBox.critical(
                 self, "ไม่สามารถบันทึกเอกสารได้",
@@ -929,6 +1059,11 @@ class FormPage(QWidget):
             self.set_form_section(1)
             self.txt_compromise_date.setFocus()
             return
+
+        parsed_comp_dt = self._validate_date_or_warn(c_date, target_section=1)
+        if parsed_comp_dt is None:
+            return
+        d_val, m_val, y_val = parsed_comp_dt
 
         refund = self.txt_refund_total.text().strip()
         if not refund:
@@ -999,7 +1134,6 @@ class FormPage(QWidget):
         if not save_path:
             return
 
-        d_val = self.txt_day.text().strip()
         thai_digits = str.maketrans("0123456789", "๐๑๒๓๔๕๖๗๘๙")
         d_th = d_val.translate(thai_digits) if d_val else ""
 
@@ -1013,8 +1147,8 @@ class FormPage(QWidget):
             'd': d_th or d_val,
             'day': d_th or d_val,
             'date': d_th or d_val,
-            'month': self.txt_month.text().strip(),
-            'year': to_full_buddhist_year(self.txt_year.text().strip()) if self.txt_year.text().strip() else "",
+            'month': m_val,
+            'year': y_val,
             'court_name': court_val,
             'case_type': self.txt_case_type.text().strip(),
             'case_subject': subject,
@@ -1046,17 +1180,7 @@ class FormPage(QWidget):
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
             )
             if reply == QMessageBox.StandardButton.Yes:
-                norm_file = os.path.normpath(os.path.abspath(save_path))
-                if os.path.exists(norm_file):
-                    try:
-                        subprocess.Popen(['explorer', f'/select,{norm_file}'])
-                    except Exception:
-                        folder = os.path.dirname(norm_file)
-                        os.startfile(folder)
-                else:
-                    folder = os.path.dirname(norm_file)
-                    if os.path.exists(folder):
-                        os.startfile(folder)
+                storage_service.reveal_file_in_explorer(save_path)
         except PermissionError:
             QMessageBox.critical(
                 self, "ไม่สามารถบันทึกเอกสารได้",

@@ -7,9 +7,11 @@ and dynamic format conversion (full, short, numeric, official court format).
 from typing import Optional
 from PySide6.QtWidgets import (
     QWidget, QHBoxLayout, QVBoxLayout, QLabel, QLineEdit,
-    QPushButton, QComboBox, QCalendarWidget, QDialog, QMenu
+    QPushButton, QComboBox, QCalendarWidget, QDialog, QMenu,
+    QToolButton, QSpinBox
 )
-from PySide6.QtCore import Qt, Signal, QDate, QPoint
+from PySide6.QtCore import Qt, Signal, QDate, QPoint, QLocale, QTimer, QRect
+from PySide6.QtGui import QPainter, QColor, QPen, QFont
 from services.icon_service import get_icon
 from services.template_variable_service import (
     DATE_FORMAT_STYLES,
@@ -17,6 +19,78 @@ from services.template_variable_service import (
     parse_date_to_dmy,
     normalize_date_format_style,
 )
+
+
+_THAI_TO_ARABIC_DIGITS = str.maketrans("๐๑๒๓๔๕๖๗๘๙", "0123456789")
+
+
+class _ArabicCalendarWidget(QCalendarWidget):
+    """
+    QCalendarWidget that preserves Thai month/weekday labels while strictly rendering
+    Arabic numerals (0-9) for all day cells, year button, and year spinbox on any OS locale.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setLocale(QLocale(QLocale.Language.Thai, QLocale.Country.Thailand))
+        self._arabic_locale = QLocale.c()
+
+        year_spin = self.findChild(QSpinBox, "qt_calendar_yearedit")
+        if year_spin is not None:
+            year_spin.setLocale(self._arabic_locale)
+
+        self.currentPageChanged.connect(lambda _y, _m: QTimer.singleShot(0, self._force_arabic_year_button))
+        QTimer.singleShot(0, self._force_arabic_year_button)
+
+    def _force_arabic_year_button(self):
+        year_btn = self.findChild(QToolButton, "qt_calendar_yearbutton")
+        if year_btn is not None:
+            txt = year_btn.text() or ""
+            arabic_txt = txt.translate(_THAI_TO_ARABIC_DIGITS)
+            if arabic_txt != txt:
+                year_btn.setText(arabic_txt)
+        year_spin = self.findChild(QSpinBox, "qt_calendar_yearedit")
+        if year_spin is not None:
+            year_spin.setLocale(self._arabic_locale)
+
+    def paintCell(self, painter: QPainter, rect: QRect, date: QDate):
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        is_selected = (date == self.selectedDate())
+        is_today = (date == QDate.currentDate())
+        is_current_month = (date.month() == self.monthShown() and date.year() == self.yearShown())
+
+        # Cell background
+        painter.fillRect(rect, QColor("#ffffff"))
+        inner = rect.adjusted(3, 2, -3, -2)
+
+        font = QFont(self.font())
+        font.setPointSize(10)
+
+        if is_selected:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#7c3aed"))
+            painter.drawRoundedRect(inner, 6, 6)
+            font.setBold(True)
+            painter.setPen(QColor("#ffffff"))
+        elif is_today:
+            painter.setPen(QPen(QColor("#7c3aed"), 1.5))
+            painter.setBrush(QColor("#f5f3ff"))
+            painter.drawRoundedRect(inner, 6, 6)
+            font.setBold(True)
+            painter.setPen(QColor("#4c1d95"))
+        elif is_current_month:
+            font.setBold(False)
+            painter.setPen(QColor("#0f172a"))
+        else:
+            font.setBold(False)
+            painter.setPen(QColor("#94a3b8"))
+
+        painter.setFont(font)
+        # Strictly render Arabic day number (1-31)
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(date.day()))
+        painter.restore()
 
 
 class ThaiDatePickerWidget(QWidget):
@@ -253,8 +327,8 @@ class ThaiDatePickerWidget(QWidget):
         head_layout.addWidget(btn_close)
         lay.addLayout(head_layout)
 
-        # Calendar Widget with clean white styling & no week number confusion
-        cal = QCalendarWidget()
+        # Calendar Widget with clean white styling & Arabic numerals (0-9)
+        cal = _ArabicCalendarWidget()
         cal.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
         cal.setHorizontalHeaderFormat(QCalendarWidget.HorizontalHeaderFormat.ShortDayNames)
         cal.setGridVisible(False)
@@ -263,10 +337,7 @@ class ThaiDatePickerWidget(QWidget):
         else:
             cal.setSelectedDate(QDate.currentDate())
 
-        # Set navigation chevron icons
-        btn_prev = cal.findChild(QPushButton, "qt_calendar_prevmonth") or cal.findChildren(QPushButton)
         # Find QToolButton for navigation in QCalendarWidget
-        from PySide6.QtWidgets import QToolButton
         tool_prev = cal.findChild(QToolButton, "qt_calendar_prevmonth")
         tool_next = cal.findChild(QToolButton, "qt_calendar_nextmonth")
         if tool_prev:
@@ -496,3 +567,33 @@ class ThaiDatePickerWidget(QWidget):
             action.triggered.connect(lambda checked=False, qd=target: self.apply_date(qd))
 
         menu.exec(self.btn_quick.mapToGlobal(QPoint(0, self.btn_quick.height())))
+
+
+def open_thai_calendar_popup(
+    parent: Optional[QWidget],
+    anchor_widget: Optional[QWidget],
+    current_text: str,
+    on_selected,
+    format_style: str = "full"
+) -> None:
+    """
+    Open the styled Thai Buddhist calendar popup near `anchor_widget` and invoke
+    `on_selected(formatted_thai_date_str)` when the user selects a date.
+    Shared by CaseInfoSectionWidget and CompromiseDetailsWidget.
+    """
+    picker = ThaiDatePickerWidget(initial_value=current_text or "", default_format=format_style, parent=parent)
+    picker.setVisible(False)
+
+    # Position the popup relative to the caller's anchor button
+    if anchor_widget is not None:
+        picker.btn_cal = anchor_widget
+
+    def _on_apply(qd: QDate):
+        if qd and qd.isValid():
+            formatted = format_thai_date_by_style(qd, format_style)
+            on_selected(formatted)
+
+    picker.apply_date = _on_apply
+    picker.show_calendar_popup()
+    picker.deleteLater()
+

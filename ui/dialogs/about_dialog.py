@@ -23,13 +23,10 @@ from services.icon_service import get_icon, get_pixmap, get_app_logo_pixmap, get
 
 
 def _open_folder_in_explorer(path: str):
-    """Open a directory in Windows File Explorer safely."""
+    """Open a directory using CODS's dedicated File Explorer window."""
     try:
         if os.path.exists(path):
-            if sys.platform == "win32":
-                os.startfile(path)
-            else:
-                subprocess.Popen(["explorer", path])
+            storage_service.open_folder_in_explorer(path)
     except Exception:
         pass
 

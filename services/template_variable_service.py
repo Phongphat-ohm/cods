@@ -365,6 +365,53 @@ def parse_date_to_dmy(val: Any) -> Optional[Tuple[int, int, int, int]]:
     return None
 
 
+def parse_thai_date_components(raw_text: Any) -> Tuple[str, str, str]:
+    """
+    Parse any Thai or numeric date string (including Thai digits ๐-๙, full/short Thai months,
+    DD/MM/YYYY, DD/MM/YY, YYYY-MM-DD, or official court phrasing) into canonical components:
+    (day_str, full_thai_month_str, full_be_year_4digit).
+    Returns ("", "", "") if the text cannot be parsed into a complete valid date.
+    """
+    if raw_text is None:
+        return "", "", ""
+    s = str(raw_text).strip()
+    if not s:
+        return "", "", ""
+
+    # Normalize Thai digits (๐-๙) to Arabic (0-9) before parsing
+    thai_to_arabic = str.maketrans("๐๑๒๓๔๕๖๗๘๙", "0123456789")
+    normalized = s.translate(thai_to_arabic)
+
+    # Require explicit day + month + year (prevent incomplete strings like "18" or "18 ธันวาคม" from defaulting)
+    has_thai_month = any(m_name in normalized for m_name in MONTH_MAPPING.keys())
+    num_tokens = re.findall(r'\d+', normalized)
+    if has_thai_month:
+        if len(num_tokens) < 2:
+            return "", "", ""
+    else:
+        if len(num_tokens) < 3:
+            return "", "", ""
+
+    parsed = parse_date_to_dmy(normalized)
+    if parsed:
+        d, m, be_y, _ = parsed
+        if 1 <= d <= 31 and 1 <= m <= 12 and be_y >= 2400:
+            return str(d), THAI_MONTHS[m - 1], str(be_y)
+
+    # Fallback to excel_service.format_thai_date for additional edge formats
+    try:
+        from services.excel_service import format_thai_date, to_full_buddhist_year
+        d_s, m_s, y_s = format_thai_date(normalized)
+        if d_s and m_s and y_s:
+            full_y = to_full_buddhist_year(y_s)
+            if m_s in THAI_MONTHS and full_y and len(full_y) == 4:
+                return str(int(d_s)) if d_s.isdigit() else d_s, m_s, full_y
+    except Exception:
+        pass
+
+    return "", "", ""
+
+
 def format_thai_date_by_style(date_val: Any, format_style: str = 'full') -> str:
     """
     Format a date value into the specified Thai date format style.

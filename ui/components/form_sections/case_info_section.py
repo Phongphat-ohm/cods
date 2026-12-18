@@ -4,6 +4,7 @@ Encapsulates case numbers, court name, case type, hearing purpose, date/time, an
 """
 
 import re
+from datetime import datetime
 from typing import Dict, Any, List, Optional, Tuple
 
 from PySide6.QtWidgets import (
@@ -15,9 +16,11 @@ from PySide6.QtGui import QIntValidator
 
 from constants import DEFAULT_CASE_TYPES
 from services.excel_service import format_thai_date, to_full_buddhist_year, THAI_MONTHS
+from services.template_variable_service import parse_thai_date_components
 from services import storage_service
 from services.icon_service import get_icon
 from ui.components.autocomplete_input import JudicialAutocompleteInput
+from ui.components.variable_inputs.date_picker import open_thai_calendar_popup
 
 COMMON_HEARING_PURPOSES = [
     "ชี้สองสถาน", "นัดพร้อม", "สืบพยานโจทก์", "สืบพยานจำเลย",
@@ -36,10 +39,14 @@ class CaseInfoSectionWidget(QWidget):
     """Component for Case Information & Appointment details."""
 
     court_saved_as_default = Signal(str)
+    hearing_date_changed = Signal(str)
 
     def __init__(self, case_types_list: Optional[List[str]] = None, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self.case_types_list: List[str] = list(case_types_list) if case_types_list else list(DEFAULT_CASE_TYPES)
+        self._case_excel_time: str = ""
+        self._case_excel_date: str = ""
+        self._suppress_date_signal: bool = False
         self.init_ui()
 
     def init_ui(self):
@@ -103,18 +110,127 @@ class CaseInfoSectionWidget(QWidget):
         self.create_form_field(row_extra, "เหตุที่นัด", "", widget=self.txt_hearing_purpose)
         group_case_layout.addLayout(row_extra)
 
-        # Row 2: Date and Time
-        row2 = QHBoxLayout()
-        row2.setSpacing(14)
-        self.txt_day = self.create_form_field(row2, "วันที่", "")
-        self.txt_day.setValidator(QIntValidator(1, 31, self))
-        self.txt_month = JudicialAutocompleteInput(items=THAI_MONTHS, placeholder="พิมพ์หรือเลือกเดือน...")
-        self.create_form_field(row2, "เดือน", "", widget=self.txt_month)
+        # Row 2: Unified Hearing Date with quick-fill & calendar buttons
+        v_date = QVBoxLayout()
+        v_date.setSpacing(5)
+        h_date_head = QHBoxLayout()
+        h_date_head.setSpacing(6)
+        lbl_date = QLabel("วันที่นัดพิจารณา")
+        lbl_date.setObjectName("fieldLabel")
+        h_date_head.addWidget(lbl_date)
+        h_date_head.addStretch()
 
-        self.txt_year = self.create_form_field(row2, "พ.ศ.", "")
-        self.txt_year.setValidator(QIntValidator(1, 9999, self))
-        self.txt_time = self.create_form_field(row2, "เวลานัด", "")
-        group_case_layout.addLayout(row2)
+        date_slate_btn_style = (
+            "QPushButton { background-color: #f8fafc; color: #334155; border: 1px solid #cbd5e1; border-radius: 5px; padding: 4px 10px; font-size: 13px; font-weight: 500; } "
+            "QPushButton:hover { background-color: #f1f5f9; }"
+        )
+        date_purple_btn_style = (
+            "QPushButton { background-color: #f3e8ff; color: #4c1d95; border: 1px solid #d8b4fe; border-radius: 5px; padding: 4px 10px; font-size: 13px; font-weight: 500; } "
+            "QPushButton:hover { background-color: #e9d5ff; }"
+        )
+
+        self.btn_pick_hearing_calendar = QPushButton("เลือกจากปฏิทิน")
+        self.btn_pick_hearing_calendar.setObjectName("secondaryButtonSmall")
+        self.btn_pick_hearing_calendar.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.btn_pick_hearing_calendar.setIcon(get_icon("calendar", color="#4c1d95", size=13))
+        self.btn_pick_hearing_calendar.setStyleSheet(date_slate_btn_style)
+        self.btn_pick_hearing_calendar.setToolTip("เปิดปฏิทิน พ.ศ. เพื่อเลือกวันที่")
+        self.btn_pick_hearing_calendar.clicked.connect(self.open_hearing_date_calendar)
+        h_date_head.addWidget(self.btn_pick_hearing_calendar)
+
+        self.btn_fill_case_date = QPushButton("ใช้วันนัดจากข้อมูลคดี")
+        self.btn_fill_case_date.setObjectName("secondaryButtonSmall")
+        self.btn_fill_case_date.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.btn_fill_case_date.setIcon(get_icon("calendar", color="#4c1d95", size=13))
+        self.btn_fill_case_date.setStyleSheet(date_purple_btn_style)
+        self.btn_fill_case_date.setToolTip("ดึงวันนัดเดิมจากไฟล์ข้อมูลคดีที่นำเข้า")
+        self.btn_fill_case_date.clicked.connect(self.fill_hearing_date_from_case)
+        h_date_head.addWidget(self.btn_fill_case_date)
+
+        self.btn_fill_today_date = QPushButton("ใช้วันนี้")
+        self.btn_fill_today_date.setObjectName("secondaryButtonSmall")
+        self.btn_fill_today_date.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.btn_fill_today_date.setIcon(get_icon("clock", color="#4c1d95", size=13))
+        self.btn_fill_today_date.setStyleSheet(date_slate_btn_style)
+        self.btn_fill_today_date.setToolTip("กรอกวันที่ปัจจุบัน (พ.ศ.)")
+        self.btn_fill_today_date.clicked.connect(self.fill_hearing_date_today)
+        h_date_head.addWidget(self.btn_fill_today_date)
+
+        v_date.addLayout(h_date_head)
+
+        self.txt_hearing_date = QLineEdit()
+        self.txt_hearing_date.setPlaceholderText("ตัวอย่าง: 18 ธันวาคม 2569, 18 ธ.ค. 69 หรือ 18/12/2569")
+        self.txt_hearing_date.textChanged.connect(self._on_hearing_date_text_changed)
+        v_date.addWidget(self.txt_hearing_date)
+        group_case_layout.addLayout(v_date)
+
+        # Hidden synced split-date proxies preserved for backward compatibility
+        self.txt_day = QLineEdit(self)
+        self.txt_day.setVisible(False)
+        self.txt_month = QLineEdit(self)
+        self.txt_month.setVisible(False)
+        self.txt_year = QLineEdit(self)
+        self.txt_year.setVisible(False)
+
+        # Row 2.5: Hearing Time with quick-fill buttons
+        v_time = QVBoxLayout()
+        v_time.setSpacing(5)
+        h_time_head = QHBoxLayout()
+        h_time_head.setSpacing(6)
+        lbl_time = QLabel("เวลานัด")
+        lbl_time.setObjectName("fieldLabel")
+        h_time_head.addWidget(lbl_time)
+        h_time_head.addStretch()
+
+        slate_btn_style = (
+            "QPushButton { background-color: #f8fafc; color: #334155; border: 1px solid #cbd5e1; border-radius: 5px; padding: 4px 10px; font-size: 13px; font-weight: 500; } "
+            "QPushButton:hover { background-color: #f1f5f9; }"
+        )
+        purple_btn_style = (
+            "QPushButton { background-color: #f3e8ff; color: #4c1d95; border: 1px solid #d8b4fe; border-radius: 5px; padding: 4px 10px; font-size: 13px; font-weight: 500; } "
+            "QPushButton:hover { background-color: #e9d5ff; }"
+        )
+
+        self.btn_time_0900 = QPushButton("9.00")
+        self.btn_time_0900.setObjectName("secondaryButtonSmall")
+        self.btn_time_0900.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.btn_time_0900.setStyleSheet(slate_btn_style)
+        self.btn_time_0900.setToolTip("กรอกเวลานัด 9.00")
+        self.btn_time_0900.clicked.connect(lambda: self.set_hearing_time("9.00"))
+        h_time_head.addWidget(self.btn_time_0900)
+
+        self.btn_time_1330 = QPushButton("13.30")
+        self.btn_time_1330.setObjectName("secondaryButtonSmall")
+        self.btn_time_1330.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.btn_time_1330.setStyleSheet(slate_btn_style)
+        self.btn_time_1330.setToolTip("กรอกเวลานัด 13.30")
+        self.btn_time_1330.clicked.connect(lambda: self.set_hearing_time("13.30"))
+        h_time_head.addWidget(self.btn_time_1330)
+
+        self.btn_fill_case_time = QPushButton("ใช้เวลาจากข้อมูลคดี")
+        self.btn_fill_case_time.setObjectName("secondaryButtonSmall")
+        self.btn_fill_case_time.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.btn_fill_case_time.setIcon(get_icon("calendar", color="#4c1d95", size=13))
+        self.btn_fill_case_time.setStyleSheet(purple_btn_style)
+        self.btn_fill_case_time.setToolTip("ดึงเวลานัดเดิมจากไฟล์ข้อมูลคดีที่นำเข้า")
+        self.btn_fill_case_time.clicked.connect(self.fill_hearing_time_from_case)
+        h_time_head.addWidget(self.btn_fill_case_time)
+
+        self.btn_fill_current_time = QPushButton("ใช้เวลานี้")
+        self.btn_fill_current_time.setObjectName("secondaryButtonSmall")
+        self.btn_fill_current_time.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.btn_fill_current_time.setIcon(get_icon("clock", color="#4c1d95", size=13))
+        self.btn_fill_current_time.setStyleSheet(slate_btn_style)
+        self.btn_fill_current_time.setToolTip("กรอกเวลาปัจจุบันของเครื่อง")
+        self.btn_fill_current_time.clicked.connect(self.fill_hearing_time_now)
+        h_time_head.addWidget(self.btn_fill_current_time)
+
+        v_time.addLayout(h_time_head)
+
+        self.txt_time = QLineEdit()
+        self.txt_time.setPlaceholderText("ตัวอย่าง: 9.00 หรือ 13.30")
+        v_time.addWidget(self.txt_time)
+        group_case_layout.addLayout(v_time)
 
         # Row 3: Parties
         row3 = QHBoxLayout()
@@ -202,7 +318,9 @@ class CaseInfoSectionWidget(QWidget):
         self.txt_defendant.setText(str(row.get(def_col, '')).strip() if (def_col and def_col in row and row[def_col] is not None) else "")
 
         time_col = mapping.get('hearing_time') or mapping.get('time')
-        self.txt_time.setText(str(row.get(time_col, '')).strip() if (time_col and time_col in row and row[time_col] is not None) else "")
+        excel_time = str(row.get(time_col, '')).strip() if (time_col and time_col in row and row[time_col] is not None) else ""
+        self._case_excel_time = excel_time
+        self.txt_time.setText(excel_time)
 
         # Date mapping
         date_col = mapping.get('hearing_date') or mapping.get('date')
@@ -228,21 +346,95 @@ class CaseInfoSectionWidget(QWidget):
         if year_col and year_col in row and row[year_col]:
             y = to_full_buddhist_year(row[year_col])
 
+        full_y = to_full_buddhist_year(y) if y else ""
+        date_parts = [p for p in [d, m, full_y] if p]
+        excel_date_str = " ".join(date_parts)
+        self._case_excel_date = excel_date_str
+        self.set_hearing_date(excel_date_str, emit_signal=False)
+        # Ensure split proxies retain Excel values even if partial
         self.txt_day.setText(d)
         self.txt_month.setText(m)
-        self.txt_year.setText(to_full_buddhist_year(y) if y else "")
-        return d, m, y
+        self.txt_year.setText(full_y)
+        return d, m, full_y
+
+    def _on_hearing_date_text_changed(self, text: str):
+        d, m, y = parse_thai_date_components(text)
+        self.txt_day.setText(d)
+        self.txt_month.setText(m)
+        self.txt_year.setText(y)
+        if not self._suppress_date_signal:
+            self.hearing_date_changed.emit(text)
+
+    def set_hearing_date(self, text: str, emit_signal: bool = True):
+        prev = self._suppress_date_signal
+        self._suppress_date_signal = not emit_signal
+        try:
+            if self.txt_hearing_date.text() != text:
+                self.txt_hearing_date.setText(text)
+            else:
+                d, m, y = parse_thai_date_components(text)
+                self.txt_day.setText(d)
+                self.txt_month.setText(m)
+                self.txt_year.setText(y)
+        finally:
+            self._suppress_date_signal = prev
+
+    def get_hearing_date(self) -> str:
+        return self.txt_hearing_date.text().strip()
+
+    def get_parsed_date_parts(self) -> Tuple[str, str, str]:
+        raw = self.txt_hearing_date.text().strip()
+        d, m, y = parse_thai_date_components(raw)
+        if d and m and y:
+            return d, m, y
+        return self.txt_day.text().strip(), self.txt_month.text().strip(), self.txt_year.text().strip()
+
+    def open_hearing_date_calendar(self):
+        open_thai_calendar_popup(
+            parent=self,
+            anchor_widget=self.btn_pick_hearing_calendar,
+            current_text=self.txt_hearing_date.text().strip(),
+            on_selected=lambda formatted: self.set_hearing_date(formatted, emit_signal=True),
+            format_style="full",
+        )
+
+    def fill_hearing_date_from_case(self):
+        if not self._case_excel_date:
+            QMessageBox.information(self, "แจ้งเตือน", "ไม่พบข้อมูลวันนัดในข้อมูลคดีที่นำเข้า")
+            return
+        self.set_hearing_date(self._case_excel_date, emit_signal=True)
+
+    def fill_hearing_date_today(self):
+        now = datetime.now()
+        d_val = str(now.day)
+        m_val = THAI_MONTHS[now.month - 1] if 1 <= now.month <= 12 else ""
+        y_val = str(now.year + 543)
+        self.set_hearing_date(" ".join([p for p in [d_val, m_val, y_val] if p]), emit_signal=True)
+
+    def set_hearing_time(self, time_val: str):
+        self.txt_time.setText(time_val)
+
+    def fill_hearing_time_now(self):
+        self.txt_time.setText(datetime.now().strftime("%H.%M"))
+
+    def fill_hearing_time_from_case(self):
+        if not self._case_excel_time:
+            QMessageBox.information(self, "แจ้งเตือน", "ไม่พบข้อมูลเวลานัดในข้อมูลคดีที่นำเข้า")
+            return
+        self.txt_time.setText(self._case_excel_time)
 
     def get_case_data(self) -> Dict[str, str]:
+        d, m, y = self.get_parsed_date_parts()
         return {
             "case_black_no": self.txt_case_black.text().strip(),
             "case_red_no": self.txt_case_red.text().strip(),
             "court_name": self.txt_court_name.text().strip(),
             "case_type": self.txt_case_type.text().strip(),
             "hearing_purpose": self.txt_hearing_purpose.text().strip(),
-            "day": self.txt_day.text().strip(),
-            "month": self.txt_month.text().strip(),
-            "year": self.txt_year.text().strip(),
+            "hearing_date": self.txt_hearing_date.text().strip(),
+            "day": d,
+            "month": m,
+            "year": y,
             "hearing_time": self.txt_time.text().strip(),
             "plaintiff_name": self.txt_plaintiff.text().strip(),
             "defendant_name": self.txt_defendant.text().strip(),

@@ -63,6 +63,39 @@ class TestFormSections(unittest.TestCase):
         self.assertEqual(data["plaintiff_name"], "นาย ก.")
         self.assertEqual(data["defendant_name"], "นาย ข.")
 
+        # Test quick-fill hearing time buttons
+        widget.btn_time_0900.click()
+        self.assertEqual(widget.txt_time.text(), "9.00")
+
+        widget.btn_time_1330.click()
+        self.assertEqual(widget.txt_time.text(), "13.30")
+
+        widget.btn_fill_case_time.click()
+        self.assertEqual(widget.txt_time.text(), "09.00 น.")
+
+        widget.btn_fill_current_time.click()
+        self.assertRegex(widget.txt_time.text(), r"^\d{2}\.\d{2}$")
+
+        # Test unified hearing date flexible parsing & quick-fill buttons
+        widget.set_hearing_date("25 ธ.ค. 69")
+        d_short = widget.get_case_data()
+        self.assertEqual((d_short["day"], d_short["month"], d_short["year"]), ("25", "ธันวาคม", "2569"))
+
+        widget.set_hearing_date("05/01/70")
+        d_slash = widget.get_case_data()
+        self.assertEqual((d_slash["day"], d_slash["month"], d_slash["year"]), ("5", "มกราคม", "2570"))
+
+        widget.set_hearing_date("๑๘ ธันวาคม ๒๕๖๙")
+        d_thai = widget.get_case_data()
+        self.assertEqual((d_thai["day"], d_thai["month"], d_thai["year"]), ("18", "ธันวาคม", "2569"))
+
+        widget.btn_fill_case_date.click()
+        self.assertEqual(widget.get_hearing_date(), "18 ตุลาคม 2569")
+
+        widget.btn_fill_today_date.click()
+        d_today = widget.get_case_data()
+        self.assertTrue(d_today["day"] and d_today["month"] and len(d_today["year"]) == 4)
+
     def test_bench_pairing_widget(self):
         widget = BenchPairingWidget()
         widget.set_judges("ผู้พิพากษา ก.", "ผู้พิพากษา ข.")

@@ -25,7 +25,9 @@ from services.docx_service import (
     generate_online_report_docx,
     format_online_attendees_summary
 )
-from services.template_variable_service import parse_variable_tag, get_variable_replace_pattern
+from services.template_variable_service import (
+    parse_variable_tag, get_variable_replace_pattern, parse_thai_date_components
+)
 from services import storage_service
 from services.icon_service import get_icon
 from ui.dialogs.template_select_dialog import TemplateSelectDialog
@@ -330,6 +332,7 @@ class OnlineFormPage(QWidget):
         self.txt_day = self.case_info_widget.txt_day
         self.txt_month = self.case_info_widget.txt_month
         self.txt_year = self.case_info_widget.txt_year
+        self.txt_hearing_date = self.case_info_widget.txt_hearing_date
         self.txt_time = self.case_info_widget.txt_time
         self.txt_plaintiff = self.case_info_widget.txt_plaintiff
         self.txt_defendant = self.case_info_widget.txt_defendant
@@ -530,6 +533,25 @@ class OnlineFormPage(QWidget):
             self.txt_case_black.setFocus()
             return
 
+        raw_hearing_date = self.case_info_widget.get_hearing_date()
+        if raw_hearing_date:
+            d_val, m_val, y_val = parse_thai_date_components(raw_hearing_date)
+            if not (d_val and m_val and y_val):
+                QMessageBox.warning(
+                    self, "รูปแบบวันที่ไม่ถูกต้องหรือกรอกไม่ครบ",
+                    "กรุณากรอกวันที่ให้ครบทั้ง วัน เดือน และ พ.ศ.\n\n"
+                    "ตัวอย่างรูปแบบที่รองรับ:\n"
+                    "• 18 ธันวาคม 2569\n"
+                    "• 18 ธ.ค. 69\n"
+                    "• 18/12/2569 หรือ 18/12/69"
+                )
+                self.set_form_section(0)
+                self.txt_hearing_date.setFocus()
+                self.txt_hearing_date.selectAll()
+                return
+        else:
+            d_val, m_val, y_val = "", "", ""
+
         tpl_path = self.get_active_template_path()
         if not tpl_path or not os.path.exists(tpl_path):
             tpl_dir = storage_service.get_templates_dir()
@@ -620,10 +642,10 @@ class OnlineFormPage(QWidget):
             'appointment_reason': self.txt_hearing_purpose.text().strip(),
             'appointment_purpose': self.txt_hearing_purpose.text().strip(),
             'นัดมาทำไม': self.txt_hearing_purpose.text().strip(),
-            'day': self.txt_day.text().strip(),
-            'date': self.txt_day.text().strip(),
-            'month': self.txt_month.text().strip(),
-            'year': to_full_buddhist_year(self.txt_year.text().strip()) if self.txt_year.text().strip() else "",
+            'day': d_val,
+            'date': d_val,
+            'month': m_val,
+            'year': y_val,
             'hearing_time': self.txt_time.text().strip(),
             'plaintiff_name': self.txt_plaintiff.text().strip(),
             'defendant_name': self.txt_defendant.text().strip(),
@@ -661,17 +683,7 @@ class OnlineFormPage(QWidget):
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
             )
             if reply == QMessageBox.StandardButton.Yes:
-                norm_file = os.path.normpath(os.path.abspath(save_path))
-                if os.path.exists(norm_file):
-                    try:
-                        subprocess.Popen(['explorer', f'/select,{norm_file}'])
-                    except Exception:
-                        folder = os.path.dirname(norm_file)
-                        os.startfile(folder)
-                else:
-                    folder = os.path.dirname(norm_file)
-                    if os.path.exists(folder):
-                        os.startfile(folder)
+                storage_service.reveal_file_in_explorer(save_path)
         except PermissionError:
             QMessageBox.critical(
                 self, "ไม่สามารถบันทึกเอกสารได้",

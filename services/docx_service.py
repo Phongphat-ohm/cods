@@ -13,6 +13,7 @@ import zipfile
 import uuid
 from typing import Dict, Any, List, Tuple, Set
 from lxml import etree
+from services import storage_service
 from services.template_variable_service import parse_variable_tag, get_variable_replace_pattern, format_number_comma
 
 W_NS = 'http://purl.oclc.org/ooxml/wordprocessingml/main'
@@ -283,21 +284,31 @@ def replace_in_nodes(t_nodes: List[Any], replacements: Dict[str, Any]):
             start_node_idx, start_char_idx = char_map[start]
             end_node_idx, end_char_idx = char_map[end - 1]
 
+            xml_space_attr = '{http://www.w3.org/XML/1998/namespace}space'
             if start_node_idx == end_node_idx:
                 node = t_nodes[start_node_idx]
                 curr_text = node.text or ''
-                node.text = curr_text[:start_char_idx] + val + curr_text[end_char_idx + 1:]
+                new_text = curr_text[:start_char_idx] + val + curr_text[end_char_idx + 1:]
+                node.text = new_text
+                if new_text and (new_text[0].isspace() or new_text[-1].isspace()):
+                    node.set(xml_space_attr, 'preserve')
             else:
                 s_node = t_nodes[start_node_idx]
                 s_text = s_node.text or ''
-                s_node.text = s_text[:start_char_idx] + val
+                new_s_text = s_text[:start_char_idx] + val
+                s_node.text = new_s_text
+                if new_s_text and (new_s_text[0].isspace() or new_s_text[-1].isspace()):
+                    s_node.set(xml_space_attr, 'preserve')
 
                 for mid_idx in range(start_node_idx + 1, end_node_idx):
                     t_nodes[mid_idx].text = ''
 
                 e_node = t_nodes[end_node_idx]
                 e_text = e_node.text or ''
-                e_node.text = e_text[end_char_idx + 1:]
+                new_e_text = e_text[end_char_idx + 1:]
+                e_node.text = new_e_text
+                if new_e_text and (new_e_text[0].isspace() or new_e_text[-1].isspace()):
+                    e_node.set(xml_space_attr, 'preserve')
 
 
 def generate_report_docx(template_path: str, output_path: str, data: Dict[str, Any]) -> str:
@@ -561,10 +572,47 @@ def generate_compromise_docx(template_path: str, output_path: str, data: Dict[st
                             trs = [r for r in tbl.iter() if r.tag.endswith('}tr')]
                             for r in trs:
                                 r_txt = ''.join(r.itertext())
-                                if 'judge_2_name' in r_txt or 'judge_๒_name' in r_txt or ('ผู้พิพากษา' in r_txt and j1 and j1 not in r_txt):
+                                is_judge1_row = ('judge_1_name' in r_txt or 'judge_๑_name' in r_txt)
+                                is_judge2_row = ('judge_2_name' in r_txt or 'judge_๒_name' in r_txt)
+                                if is_judge2_row or ('ผู้พิพากษา' in r_txt and not is_judge1_row):
                                     parent = r.getparent()
                                     if parent is not None:
                                         parent.remove(r)
+
+                # Pre-replacement cleanup for leftover template artifacts in document.xml
+                # Must run BEFORE replace_in_nodes so user-entered text (e.g. "จำนอง ยืม กู้ยืม") is never altered.
+                if item.filename == 'word/document.xml':
+                    # Remove stray template-only 'ย' inside the table cell containing {{month}}
+                    if data.get('month'):
+                        for tc in root.iter():
+                            if tc.tag.endswith('}tc'):
+                                tc_txt = ''.join(tc.itertext())
+                                if '{{month}}' in tc_txt or '{month}' in tc_txt:
+                                    for p in list(tc):
+                                        if p.tag.endswith('}p') and ''.join(p.itertext()).strip() == 'ย':
+                                            tc.remove(p)
+                                    for t in tc.iter():
+                                        if t.tag.endswith('}t') and t.text:
+                                            if t.text.strip() == 'ย':
+                                                t.text = ''
+                                            else:
+                                                t.text = re.sub(r'(\{\{?\s*month\s*\}?\})\s*ย(?![\u0E00-\u0E7F])', r'\1', t.text)
+
+                    for p in root.iter():
+                        if p.tag.endswith('}p'):
+                            p_txt = ''.join(p.itertext())
+                            has_month_tag = ('{{month}}' in p_txt or '{month}' in p_txt)
+                            t_nodes = [t for t in p.iter() if t.tag.endswith('}t')]
+                            for t in t_nodes:
+                                if not t.text:
+                                    continue
+                                if 'FORMTEXT' in t.text:
+                                    t.text = t.text.replace('FORMTEXT', '')
+                                if has_month_tag and data.get('month'):
+                                    if t.text.strip() == 'ย':
+                                        t.text = ''
+                                    else:
+                                        t.text = re.sub(r'(\{\{?\s*month\s*\}?\})\s*ย(?![\u0E00-\u0E7F])', r'\1', t.text)
 
                 # Process paragraphs and text elements
                 for p in root.iter():
@@ -574,20 +622,6 @@ def generate_compromise_docx(template_path: str, output_path: str, data: Dict[st
                             t_nodes = [t for t in p.iter() if t.tag.endswith('}t')]
                             if t_nodes:
                                 replace_in_nodes(t_nodes, context)
-
-                # Post-replacement cleanup for leftover template artifacts in document.xml
-                if item.filename == 'word/document.xml':
-                    for p in root.iter():
-                        if p.tag.endswith('}p'):
-                            t_nodes = [t for t in p.iter() if t.tag.endswith('}t')]
-                            for t in t_nodes:
-                                if t.text:
-                                    # Clean up trailing ' ย' after month if any
-                                    if ' ย' in t.text and data.get('month'):
-                                        t.text = t.text.replace(' ย', '')
-                                    # Clean up FORMTEXT if present
-                                    if 'FORMTEXT' in t.text:
-                                        t.text = t.text.replace('FORMTEXT', '')
 
                 buf = etree.tostring(root, xml_declaration=True, encoding='utf-8', standalone=True)
 
