@@ -195,8 +195,12 @@ class CODSSplashScreen(QWidget):
         QApplication.processEvents()
 
     def finish(self, main_window=None):
-        """Close splash screen and ensure the main window is focused."""
+        """Close splash screen and ensure the main window remains visible and focused."""
         self.close()
         if main_window is not None:
+            if not main_window.isVisible():
+                main_window.showMaximized()
+            elif main_window.isMinimized():
+                main_window.showNormal()
             main_window.raise_()
             main_window.activateWindow()

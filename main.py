@@ -67,6 +67,30 @@ def extract_cods_package_arg(argv: list[str]) -> str | None:
     return None
 
 
+def force_foreground_window(window) -> None:
+    """Ensure a Qt top-level window is visible, restored/maximized, and brought to foreground."""
+    if window is None:
+        return
+    if not window.isVisible():
+        window.showMaximized()
+    elif window.isMinimized():
+        window.showNormal()
+    window.raise_()
+    window.activateWindow()
+
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            hwnd = int(window.winId())
+            if hwnd:
+                user32 = ctypes.windll.user32
+                sw_cmd = 3 if window.isMaximized() else 9  # SW_MAXIMIZE / SW_RESTORE
+                user32.ShowWindow(hwnd, sw_cmd)
+                user32.SetForegroundWindow(hwnd)
+        except Exception:
+            pass
+
+
 class SingleApplicationManager:
     """Ensure a single instance, raise existing window, and forward double-clicked .cods files."""
 
@@ -75,9 +99,13 @@ class SingleApplicationManager:
         self.server: QLocalServer | None = None
         self._window = None
         self._pending_open_file: str | None = None
+        self._pending_raise: bool = False
 
     def set_window(self, window):
         self._window = window
+        if self._pending_raise:
+            self._pending_raise = False
+            QTimer.singleShot(0, self._raise_window)
         if self._pending_open_file and os.path.isfile(self._pending_open_file):
             pending = self._pending_open_file
             self._pending_open_file = None
@@ -111,11 +139,9 @@ class SingleApplicationManager:
 
     def _raise_window(self):
         if self._window is None:
+            self._pending_raise = True
             return
-        if self._window.isMinimized():
-            self._window.showNormal()
-        self._window.raise_()
-        self._window.activateWindow()
+        force_foreground_window(self._window)
 
     def _open_file_in_window(self, file_path: str):
         if self._window is None:
@@ -187,20 +213,7 @@ def main():
     # Single-instance check (skipped in dev.py so auto-reload never shows a lock popup)
     single_app = SingleApplicationManager()
     if not dev_mode and single_app.is_running(open_file=initial_cods_file):
-        if initial_cods_file:
-            # Running instance was notified with OPEN:<path> and will open the Import dialog
-            sys.exit(0)
-        from ui.theme import load_application_fonts, get_application_stylesheet, get_default_font
-        from services.icon_service import get_app_logo_icon
-        load_application_fonts()
-        app.setFont(get_default_font(11))
-        app.setStyleSheet(get_application_stylesheet())
-        app.setWindowIcon(get_app_logo_icon())
-        QMessageBox.information(
-            None,
-            "โปรแกรมกำลังทำงานอยู่",
-            "ระบบ CODS กำลังทำงานอยู่แล้ว ระบบได้เรียกหน้าต่างเดิมขึ้นมาด้านหน้า",
-        )
+        # Running instance was notified with RAISE or OPEN:<path> and will bring itself to the foreground
         sys.exit(0)
 
     # Show Splash Screen IMMEDIATELY before loading fonts, DB, templates, or engines
@@ -291,12 +304,13 @@ def main():
                 progress_callback=self._on_ui_progress,
                 startup_report=self.report,
             )
-            self.instance_mgr.set_window(self.window)
-
-            # Finalize & open main window immediately (no artificial delay)
+            # Finalize & open main window BEFORE closing splash so focus/visibility handoff is reliable
             self.splash.set_progress(100, "ระบบพร้อมใช้งาน", self.report.word_templates_summary_text())
-            self.splash.finish(self.window)
             self.window.showMaximized()
+            force_foreground_window(self.window)
+            self.app.processEvents()
+            self.splash.finish(self.window)
+            self.instance_mgr.set_window(self.window)
 
             if self.report.corrupted_templates:
                 QTimer.singleShot(0, self.window.show_startup_template_warnings)

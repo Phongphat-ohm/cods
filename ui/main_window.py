@@ -805,23 +805,41 @@ class CODSMainWindow(QMainWindow):
         dlg.exec()
 
     def check_first_run_tutorial(self):
-        """Check if this is the user's first time launching CODS and prompt onboarding wizard."""
-        if not storage_service.is_tutorial_completed("welcome_wizard"):
+        """Check if this is the first launch or v2.0 upgrade and prompt the setup wizard once."""
+        if (
+            not storage_service.is_tutorial_completed("welcome_wizard")
+            or not storage_service.is_tutorial_completed("setup_wizard_v2_done")
+        ):
             self.open_welcome_wizard()
         elif not storage_service.is_tutorial_completed("step_menu"):
             self.show_step_tutorial(0)
 
     def open_welcome_wizard(self):
-        """Launch the first-time welcome wizard dialog."""
+        """Launch the 5-step first-time setup wizard dialog."""
         dlg = WelcomeWizardDialog(self)
         if dlg.exec():
             court_name = storage_service.get_default_court_name()
             if court_name:
                 self.handle_court_saved_as_default(court_name)
-            QTimer.singleShot(
-                350,
-                lambda: self.show_step_tutorial(0) if self.current_step == 0 else None,
-            )
+            if hasattr(self, "page_officer_form") and hasattr(self.page_officer_form, "refresh_owner_defaults"):
+                self.page_officer_form.refresh_owner_defaults()
+            if hasattr(self, "page_officer_form") and hasattr(self.page_officer_form, "apply_signatories_visibility"):
+                self.page_officer_form.apply_signatories_visibility(
+                    storage_service.get_officer_report_show_signatories()
+                )
+            if hasattr(self, "page_online_form") and hasattr(self.page_online_form, "online_signatories_widget"):
+                plat = storage_service.get_default_online_platform()
+                if plat and hasattr(self.page_online_form.online_signatories_widget, "txt_platform"):
+                    self.page_online_form.online_signatories_widget.txt_platform.setText(plat)
+
+            selected_excel = getattr(dlg, "selected_excel_path", "")
+            if selected_excel and os.path.isfile(selected_excel):
+                QTimer.singleShot(100, lambda p=selected_excel: self.load_excel_file(p))
+            else:
+                QTimer.singleShot(
+                    350,
+                    lambda: self.show_step_tutorial(0) if self.current_step == 0 else None,
+                )
 
     def show_step_tutorial(self, step_idx: int, force: bool = False):
         """Display interactive spotlight tutorial for the given step if not completed or forced."""

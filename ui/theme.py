@@ -1480,4 +1480,63 @@ def get_application_stylesheet() -> str:
             border-radius: 6px;
             padding: 4px;
         }}
+
+        /* First-Run Setup Wizard */
+        QLabel#wizardStepDot {{
+            font-size: 13px;
+            font-weight: 600;
+            color: {COLOR_BORDER_HOVER};
+            padding: 0px 2px;
+        }}
+        QLabel#wizardStepDot[state="active"] {{
+            color: {COLOR_PRIMARY};
+        }}
+        QLabel#wizardStepDot[state="done"] {{
+            color: {COLOR_SUCCESS};
+        }}
+        QLabel#wizardStepCaption {{
+            font-size: 12px;
+            font-weight: 500;
+            color: {COLOR_TEXT_MUTED};
+        }}
+        QLabel#wizardStepNumber {{
+            background-color: {COLOR_PRIMARY};
+            color: {COLOR_CARD_SURFACE};
+            font-weight: 600;
+            font-size: 13px;
+            border-radius: 13px;
+        }}
+        QFrame#wizardRowCard {{
+            background-color: {COLOR_CARD_SURFACE};
+            border: 1px solid {COLOR_BORDER_STANDARD};
+            border-radius: 8px;
+        }}
+        QFrame#wizardBenchRow {{
+            background-color: {COLOR_SLATE_MUTED};
+            border: 1px solid {COLOR_BORDER_SUBTLE};
+            border-radius: 6px;
+        }}
+        QLabel#wizardSummaryLabel {{
+            color: {COLOR_TEXT_MUTED};
+            font-size: 13px;
+            font-weight: 500;
+        }}
+        QLabel#wizardSummaryValue {{
+            color: {COLOR_TEXT_MAIN};
+            font-size: 13px;
+            font-weight: 600;
+        }}
+        QLabel#wizardSummaryValue[status="skipped"] {{
+            color: {COLOR_TEXT_SUBTLE};
+            font-weight: 400;
+        }}
+        QLabel#wizardSummaryValue[status="set"] {{
+            color: {COLOR_SUCCESS};
+            font-weight: 600;
+        }}
+        QLabel#wizardErrorText {{
+            color: {COLOR_DANGER};
+            font-size: 12px;
+            font-weight: 500;
+        }}
     """

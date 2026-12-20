@@ -384,6 +384,96 @@ class TestUIRegression(unittest.TestCase):
         finally:
             page.close()
 
+    def test_welcome_wizard_zero_inline_stylesheets(self):
+        path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "ui", "dialogs", "welcome_wizard_dialog.py")
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+        self.assertNotIn(".setStyleSheet(", content)
+
+    def test_welcome_wizard_five_steps_save_and_skip(self):
+        import tempfile
+        from unittest.mock import patch
+        from services import storage_service
+        from ui.dialogs.welcome_wizard_dialog import WelcomeWizardDialog
+
+        with tempfile.TemporaryDirectory(prefix="cods_wizard_test_") as tmp_dir:
+            tmp_db = os.path.join(tmp_dir, "cods.db")
+            with (
+                patch.object(storage_service, "DATA_DIR", tmp_dir),
+                patch.object(storage_service, "DB_FILE", tmp_db),
+                patch.object(storage_service, "_DB_INITIALIZED", False),
+            ):
+                storage_service.init_db(force=True)
+                dlg = WelcomeWizardDialog()
+                try:
+                    self.assertEqual(dlg.stack.count(), 5)
+                    # Page 0 -> Page 1 (profile & court)
+                    dlg.next_page()
+                    dlg.txt_owner_name.setText("นายทดสอบ ระบบ")
+                    dlg.txt_owner_position.setText("เจ้าพนักงานศาลยุติธรรมชำนาญการ")
+                    dlg.txt_court.setText("ศาลจังหวัดทดสอบ")
+                    dlg.txt_platform.setText("Zoom")
+                    dlg.chk_officer_signatories.setChecked(False)
+                    dlg.next_page()
+
+                    # Page 2: Bench pairs quick add
+                    self.assertEqual(dlg.stack.currentIndex(), 2)
+                    dlg.txt_judge1.setText("นาย ก")
+                    dlg.txt_judge2.setText("นาง ข")
+                    dlg._quick_add_bench_pair()
+                    self.assertEqual(len(storage_service.load_bench_pairs()), 1)
+
+                    # Skip optional Page 2 -> Page 3 -> Skip -> Page 4 (summary)
+                    dlg.skip_wizard()
+                    self.assertEqual(dlg.stack.currentIndex(), 3)
+                    dlg.skip_wizard()
+                    self.assertEqual(dlg.stack.currentIndex(), 4)
+
+                    dlg.finish_wizard()
+                    self.assertEqual(storage_service.get_default_owner_name(), "นายทดสอบ ระบบ")
+                    self.assertEqual(storage_service.get_default_owner_position(), "เจ้าพนักงานศาลยุติธรรมชำนาญการ")
+                    self.assertEqual(storage_service.get_default_court_name(), "ศาลจังหวัดทดสอบ")
+                    self.assertEqual(storage_service.get_default_online_platform(), "Zoom")
+                    self.assertFalse(storage_service.get_officer_report_show_signatories())
+                    self.assertTrue(storage_service.is_tutorial_completed("welcome_wizard"))
+                    self.assertTrue(storage_service.is_tutorial_completed("setup_wizard_v2_done"))
+                finally:
+                    dlg.close()
+                    dlg.deleteLater()
+                    APP.processEvents()
+
+    def test_single_app_manager_pending_raise(self):
+        from unittest.mock import MagicMock, patch
+        import main as app_main
+
+        mgr = app_main.SingleApplicationManager()
+        # RAISE arriving before window exists must queue _pending_raise
+        mgr._raise_window()
+        self.assertTrue(mgr._pending_raise)
+
+        fake_win = MagicMock()
+        with patch.object(app_main, "force_foreground_window") as mock_fg:
+            mgr.set_window(fake_win)
+            APP.processEvents()
+            self.assertFalse(mgr._pending_raise)
+            mock_fg.assert_called_once_with(fake_win)
+
+    def test_check_first_run_triggers_v2_wizard(self):
+        from unittest.mock import patch, MagicMock
+        from ui.main_window import CODSMainWindow
+
+        fake_self = MagicMock()
+        fake_self.open_welcome_wizard = MagicMock()
+        fake_self.show_step_tutorial = MagicMock()
+
+        def fake_completed(key):
+            return key == "welcome_wizard"  # Legacy v1 done, v2 NOT done
+
+        with patch("services.storage_service.is_tutorial_completed", side_effect=fake_completed):
+            CODSMainWindow.check_first_run_tutorial(fake_self)
+            fake_self.open_welcome_wizard.assert_called_once()
+            fake_self.show_step_tutorial.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

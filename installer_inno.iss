@@ -77,7 +77,7 @@ Root: HKA; Subkey: "Software\Classes\CODS.TemplatePackage\shell\open\command"; V
 
 [Run]
 ; Option to launch application immediately after installation
-Filename: "{app}\{#MyAppExeName}"; Description: "เปิดใช้งานโปรแกรม {#MyAppName} ทันที"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Description: "เปิดใช้งานโปรแกรม {#MyAppName} ทันที"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; Clean up runtime temporary files (database cods.db in {app}\data is preserved by uninsneveruninstall)
