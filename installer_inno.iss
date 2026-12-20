@@ -56,8 +56,6 @@ Name: "{app}\data"; Flags: uninsneveruninstall
 [Files]
 ; Main application binaries and dependencies (excluding data folder so user databases are never overwritten on update)
 Source: "dist\CODS\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "data\*,data"
-; Initial data templates/config - only installed if doesn't already exist to preserve user data on updates!
-Source: "data\*"; DestDir: "{app}\data"; Flags: onlyifdoesntexist recursesubdirs createallsubdirs uninsneveruninstall; Excludes: "*.db,*.db-wal,*.db-shm,*.migrated,*.tmp*"
 ; Core identity logos
 Source: "logo.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "logo.png"; DestDir: "{app}"; Flags: ignoreversion
