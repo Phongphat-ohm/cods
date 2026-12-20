@@ -1,25 +1,29 @@
 """
 Time Variable Input Component
-Court hearing time picker with quick presets (09.00 นาฬิกา, 13.30 นาฬิกา, etc.)
-and manual typing support.
+Court hearing time picker with grouped quick presets (ทางการ นาฬิกา / แบบย่อ น.),
+keyboard normalization, and manual typing support.
 """
 
+import re
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QLineEdit, QPushButton, QMenu
-from PySide6.QtCore import Signal, QPoint
+from PySide6.QtCore import Qt, Signal, QPoint
 from services.icon_service import get_icon
+from ui.theme import COLOR_PRIMARY
 
 
 class TimeVariableInputWidget(QWidget):
     """
-    Dedicated Time Variable Input Widget with court preset hours:
-    09.00 นาฬิกา, 09.30 นาฬิกา, 10.00 นาฬิกา, 13.30 นาฬิกา, 14.00 นาฬิกา
+    Dedicated Time Variable Input Widget with grouped court preset hours
+    (formal 'นาฬิกา' and abbreviated 'น.') and automatic format normalization.
     """
 
     textChanged = Signal(str)
     returnPressed = Signal()
 
-    def __init__(self, initial_value: str = "", parent=None):
+    def __init__(self, initial_value: str = "", format_style: str = "full", parent=None):
         super().__init__(parent)
+        self.format_style = (format_style or "full").strip().lower()
+        self._suppress_signal = False
         self.init_ui(initial_value)
 
     def init_ui(self, initial_value: str):
@@ -31,43 +35,42 @@ class TimeVariableInputWidget(QWidget):
         self.txt_time.setObjectName("formInput")
         self.txt_time.setPlaceholderText("เช่น 09.00 นาฬิกา หรือ 09.30 น.")
         self.txt_time.setText(initial_value)
-        self.txt_time.setStyleSheet("""
-            QLineEdit {
-                font-size: 13.5px;
-                padding: 6px 10px;
-                border: 1.5px solid #cbd5e1;
-                border-radius: 6px;
-                background: #ffffff;
-                color: #0f172a;
-            }
-            QLineEdit:focus {
-                border: 1.5px solid #7c3aed;
-                background: #faf5ff;
-            }
-        """)
-        self.txt_time.textChanged.connect(self.textChanged.emit)
+        self.txt_time.textChanged.connect(self._on_text_changed)
+        self.txt_time.editingFinished.connect(self._normalize_on_finish)
         self.txt_time.returnPressed.connect(self.returnPressed.emit)
         layout.addWidget(self.txt_time, 1)
 
         self.btn_presets = QPushButton("เลือกเวลา")
-        self.btn_presets.setIcon(get_icon("clock", color="#581c87", size=14))
-        self.btn_presets.setStyleSheet("""
-            QPushButton {
-                background-color: #f5f3ff;
-                color: #581c87;
-                border: 1px solid #d8b4fe;
-                border-radius: 6px;
-                padding: 6px 10px;
-                font-size: 12px;
-                font-weight: 600;
-            }
-            QPushButton:hover {
-                background-color: #ede9fe;
-                border-color: #7c3aed;
-            }
-        """)
+        self.btn_presets.setObjectName("secondaryButtonSmall")
+        self.btn_presets.setIcon(get_icon("clock", color=COLOR_PRIMARY, size=14))
+        self.btn_presets.setToolTip("เลือกเวลานัดพิจารณาของศาล")
+        self.btn_presets.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_presets.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.btn_presets.clicked.connect(self.show_time_menu)
         layout.addWidget(self.btn_presets)
+
+    def _on_text_changed(self, text: str):
+        if not self._suppress_signal:
+            self.textChanged.emit(text)
+
+    def _normalize_on_finish(self):
+        """Normalize shorthand numeric inputs like '9:00', '0900', '13.30' into Thai court format."""
+        raw = self.txt_time.text().strip()
+        if not raw:
+            return
+        m = re.fullmatch(r"(\d{1,2})[:.]?(\d{2})", raw)
+        if not m:
+            return
+        hh, mm = int(m.group(1)), int(m.group(2))
+        if not (0 <= hh <= 23 and 0 <= mm <= 59):
+            return
+        suffix = "น." if self.format_style in ("short", "ย่อ", "น.") else "นาฬิกา"
+        formatted = f"{hh:02d}.{mm:02d} {suffix}"
+        if formatted != raw:
+            self._suppress_signal = True
+            self.txt_time.setText(formatted)
+            self._suppress_signal = False
+            self.textChanged.emit(formatted)
 
     def text(self) -> str:
         return self.txt_time.text().strip()
@@ -76,34 +79,17 @@ class TimeVariableInputWidget(QWidget):
         return self.text()
 
     def set_value(self, val: str):
-        self.txt_time.setText(val)
+        self._suppress_signal = True
+        self.txt_time.setText(val or "")
+        self._suppress_signal = False
 
     def setText(self, val: str):
         self.set_value(val)
 
     def show_time_menu(self):
         menu = QMenu(self)
-        menu.setStyleSheet("""
-            QMenu {
-                background-color: #ffffff;
-                border: 1px solid #cbd5e1;
-                border-radius: 8px;
-                padding: 6px;
-                font-size: 13px;
-            }
-            QMenu::item {
-                padding: 6px 18px;
-                border-radius: 4px;
-                color: #1e293b;
-            }
-            QMenu::item:selected {
-                background-color: #f3e8ff;
-                color: #4c1d95;
-                font-weight: 600;
-            }
-        """)
 
-        court_times = [
+        formal_times = [
             "09.00 นาฬิกา",
             "09.30 นาฬิกา",
             "10.00 นาฬิกา",
@@ -112,13 +98,32 @@ class TimeVariableInputWidget(QWidget):
             "13.30 นาฬิกา",
             "14.00 นาฬิกา",
             "14.30 นาฬิกา",
+            "15.00 นาฬิกา",
+            "15.30 นาฬิกา",
+            "16.00 นาฬิกา",
+        ]
+        short_times = [
             "09.00 น.",
             "09.30 น.",
             "10.00 น.",
+            "10.30 น.",
             "13.30 น.",
+            "14.00 น.",
+            "14.30 น.",
+            "15.00 น.",
         ]
 
-        for t in court_times:
+        header_formal = menu.addAction("รูปแบบทางการ (นาฬิกา)")
+        header_formal.setEnabled(False)
+        for t in formal_times:
+            action = menu.addAction(t)
+            action.triggered.connect(lambda checked=False, val=t: self.txt_time.setText(val))
+
+        menu.addSeparator()
+
+        header_short = menu.addAction("รูปแบบย่อ (น.)")
+        header_short.setEnabled(False)
+        for t in short_times:
             action = menu.addAction(t)
             action.triggered.connect(lambda checked=False, val=t: self.txt_time.setText(val))
 

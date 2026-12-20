@@ -6,7 +6,7 @@
 
 #define MyAppName "CODS"
 #define MyAppFullName "CODS - Court Official Document System"
-#define MyAppVersion "1.4"
+#define MyAppVersion "2.0 Test version"
 #define MyAppPublisher "Court Official Document System"
 #define MyAppExeName "CODS.exe"
 
@@ -22,8 +22,9 @@ UsePreviousAppDir=yes
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=dist_installer
-OutputBaseFilename=CODS_Setup_v1.4
+OutputBaseFilename=CODS_Setup_v2.0_Test_version
 SetupIconFile=logo.ico
+ChangesAssociations=yes
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
@@ -68,6 +69,13 @@ Name: "{group}\ถอนการติดตั้ง {#MyAppName}"; Filename: 
 
 ; Desktop Shortcut
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; IconFilename: "{app}\logo.ico"; Comment: "ระบบจัดทำรายงานกระบวนพิจารณาและคำพิพากษาตามยอม (CODS)"
+
+[Registry]
+; Associate .cods template share package with CODS application logo icon
+Root: HKA; Subkey: "Software\Classes\.cods"; ValueType: string; ValueName: ""; ValueData: "CODS.TemplatePackage"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\CODS.TemplatePackage"; ValueType: string; ValueName: ""; ValueData: "CODS Template Share Package (.cods)"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\CODS.TemplatePackage\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\logo.ico"",0"
+Root: HKA; Subkey: "Software\Classes\CODS.TemplatePackage\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 
 [Run]
 ; Option to launch application immediately after installation

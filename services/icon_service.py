@@ -20,11 +20,12 @@ SVG_PATHS: Dict[str, str] = {
         <polyline points="10 9 9 9 8 9"></polyline>
     """,
     "file-spreadsheet": """
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-        <polyline points="14 2 14 8 20 8"></polyline>
-        <rect x="8" y="12" width="8" height="6" rx="1"></rect>
-        <line x1="12" y1="12" x2="12" y2="18"></line>
-        <line x1="8" y1="15" x2="16" y2="15"></line>
+        <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"></path>
+        <path d="M14 2v4a2 2 0 0 0 2 2h4"></path>
+        <path d="M8 13h2"></path>
+        <path d="M14 13h2"></path>
+        <path d="M8 17h2"></path>
+        <path d="M14 17h2"></path>
     """,
     "clipboard-list": """
         <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
@@ -207,30 +208,33 @@ _ICON_CACHE: Dict[Tuple[str, str, int, float], QIcon] = {}
 
 
 def get_svg_code(icon_name: str, color: str = DEFAULT_ICON_COLOR, stroke_width: float = 2.0) -> str:
-    """Generate SVG XML markup with both stroke and color attributes set to ensure currentColor renders properly."""
+    """Generate SVG XML markup with padded viewBox (-2 -2 28 28) so strokes never clip on any DPI."""
     path_content = SVG_PATHS.get(icon_name, SVG_PATHS["file-text"])
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" 
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="-2 -2 28 28"
         color="{color}" fill="none" stroke="{color}" stroke-width="{stroke_width}" stroke-linecap="round" stroke-linejoin="round">
         {path_content}
     </svg>"""
 
 
 def get_pixmap(icon_name: str, color: str = DEFAULT_ICON_COLOR, size: int = 24, stroke_width: float = 2.0) -> QPixmap:
-    """Render and return a cached QPixmap of the requested SVG icon."""
+    """Render and return a cached HiDPI (2x DPR) QPixmap of the requested SVG icon."""
     cache_key = (icon_name, color, size, stroke_width)
     if cache_key in _PIXMAP_CACHE:
         return _PIXMAP_CACHE[cache_key]
 
+    dpr = 2
     svg_code = get_svg_code(icon_name, color, stroke_width)
     renderer = QSvgRenderer(QByteArray(svg_code.encode("utf-8")))
-    pixmap = QPixmap(size, size)
+    pixmap = QPixmap(size * dpr, size * dpr)
     pixmap.fill(Qt.GlobalColor.transparent)
 
     painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
     renderer.render(painter)
     painter.end()
 
+    pixmap.setDevicePixelRatio(float(dpr))
     _PIXMAP_CACHE[cache_key] = pixmap
     return pixmap
 

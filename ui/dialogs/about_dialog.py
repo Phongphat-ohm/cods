@@ -1,45 +1,33 @@
 """
 About Dialog Component for CODS (Court Official Document System)
-Official Judicial Theme, System Specifications, Changelog, and Folder Access.
-100% Offline & Air-Gapped.
+Clean Judicial Slate styling, accurate runtime specs, Changelog, and Folder Access.
 """
 
-import sys
 import os
 import platform
-import subprocess
 from typing import Optional
 
+import PySide6
 from PySide6.QtWidgets import (
-    QDialog, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFrame, QTabWidget, QScrollArea, QSizePolicy
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QFrame, QTabWidget, QScrollArea, QMessageBox
 )
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QIcon, QPixmap
 
 import constants
 from services import storage_service
-from services.icon_service import get_icon, get_pixmap, get_app_logo_pixmap, get_app_logo_icon
+from services.icon_service import get_icon, get_pixmap, get_app_logo_pixmap
+from ui.dialogs.base_dialog import BaseModalDialog
+from ui.theme import COLOR_PRIMARY, COLOR_SUCCESS
 
 
-def _open_folder_in_explorer(path: str):
-    """Open a directory using CODS's dedicated File Explorer window."""
-    try:
-        if os.path.exists(path):
-            storage_service.open_folder_in_explorer(path)
-    except Exception:
-        pass
-
-
-class AboutDialog(QDialog):
+class AboutDialog(BaseModalDialog):
     """Comprehensive 'About CODS' modal dialog with system specs, changelog, and folder tools."""
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
-        self.setWindowTitle(f"เกี่ยวกับโปรแกรม - {constants.APP_NAME} (v{constants.APP_VERSION})")
-        self.setWindowIcon(get_app_logo_icon())
-        self.resize(680, 560)
-        self.setMinimumSize(620, 500)
+        self.setWindowTitle(f"เกี่ยวกับระบบ - {constants.APP_NAME} (รุ่น {constants.APP_VERSION})")
+        self.clamp_to_screen(680, 560, min_w=560, min_h=460)
         self.init_ui()
 
     def showEvent(self, event):
@@ -48,339 +36,192 @@ class AboutDialog(QDialog):
         QTimer.singleShot(0, self.center_on_parent)
 
     def center_on_parent(self):
-        """Center the dialog perfectly on its parent window or active screen."""
         parent = self.parent()
         if parent and parent.isVisible():
-            top_window = parent.window()
-            base_rect = top_window.geometry()
+            base_rect = parent.window().geometry()
         else:
             from PySide6.QtGui import QGuiApplication
             screen = QGuiApplication.primaryScreen()
             base_rect = screen.availableGeometry() if screen else self.geometry()
-
         frame = self.frameGeometry()
         frame.moveCenter(base_rect.center())
         self.move(frame.topLeft())
 
+    def _open_folder_safe(self, path: str):
+        if not path or not os.path.exists(path):
+            QMessageBox.warning(self, "ไม่พบโฟลเดอร์", f"ไม่พบโฟลเดอร์ที่ตำแหน่ง:\n{path}")
+            return
+        try:
+            storage_service.open_folder_in_explorer(path)
+        except Exception as exc:
+            QMessageBox.warning(self, "ไม่สามารถเปิดโฟลเดอร์ได้", f"ไม่สามารถเปิดโฟลเดอร์ได้:\n{exc}")
+
     def init_ui(self):
-        self.setStyleSheet("""
-            QDialog {
-                background-color: #f8fafc;
-                font-family: 'Kanit', 'Segoe UI', Tahoma, sans-serif;
-            }
-            QLabel {
-                color: #1e293b;
-            }
-            QTabWidget::pane {
-                border: 1.5px solid #e2e8f0;
-                border-radius: 8px;
-                background-color: #ffffff;
-                top: -1px;
-            }
-            QTabBar::tab {
-                background-color: #f1f5f9;
-                color: #64748b;
-                font-weight: 500;
-                font-size: 13px;
-                padding: 8px 18px;
-                border-top-left-radius: 6px;
-                border-top-right-radius: 6px;
-                margin-right: 4px;
-                border: 1px solid #e2e8f0;
-                border-bottom: none;
-            }
-            QTabBar::tab:selected {
-                background-color: #ffffff;
-                color: #4c1d95;
-                font-weight: 600;
-                border-color: #e2e8f0;
-                border-bottom: 2px solid #ffffff;
-            }
-            QTabBar::tab:hover:!selected {
-                background-color: #e2e8f0;
-                color: #1e293b;
-            }
-            QPushButton#btnActionSmall {
-                background-color: #ffffff;
-                border: 1.5px solid #cbd5e1;
-                border-radius: 6px;
-                color: #4c1d95;
-                font-weight: 500;
-                font-size: 12.5px;
-                padding: 5px 12px;
-            }
-            QPushButton#btnActionSmall:hover {
-                background-color: #f5f3ff;
-                border-color: #a78bfa;
-                color: #4c1d95;
-            }
-            QPushButton#btnClose {
-                background-color: #4c1d95;
-                color: #ffffff;
-                font-weight: 600;
-                font-size: 13.5px;
-                padding: 7px 24px;
-                border-radius: 6px;
-                border: none;
-            }
-            QPushButton#btnClose:hover {
-                background-color: #5b21b6;
-            }
-            QPushButton#btnClose:pressed {
-                background-color: #3b0764;
-            }
-        """)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 18)
-        layout.setSpacing(14)
-
-        # ---------------------------------------------------------------------
-        # Top Header (Hero Card)
-        # ---------------------------------------------------------------------
-        card_hero = QFrame()
-        card_hero.setObjectName("aboutHeroCard")
-        card_hero.setStyleSheet("""
-            QFrame#aboutHeroCard {
-                background-color: #ffffff;
-                border: 1.5px solid #e2e8f0;
-                border-radius: 10px;
-            }
-        """)
-        h_hero = QHBoxLayout(card_hero)
+        # Clean Header Hero (zero pill badge clutter)
+        header = QFrame()
+        header.setObjectName("dialogHeader")
+        h_hero = QHBoxLayout(header)
+        h_hero.setContentsMargins(22, 16, 22, 16)
         h_hero.setSpacing(16)
-        h_hero.setContentsMargins(18, 14, 18, 14)
 
         logo_lbl = QLabel()
-        logo_lbl.setObjectName("aboutLogoLabel")
-        logo_pixmap = get_app_logo_pixmap(size=64)
-        logo_lbl.setPixmap(logo_pixmap)
-        logo_lbl.setFixedSize(64, 64)
-        logo_lbl.setScaledContents(False)
+        logo_lbl.setPixmap(get_app_logo_pixmap(size=56))
+        logo_lbl.setFixedSize(56, 56)
         logo_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        logo_lbl.setStyleSheet("QLabel#aboutLogoLabel { background: transparent; padding: 0px; border: none; }")
         h_hero.addWidget(logo_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
 
         v_hero_info = QVBoxLayout()
-        v_hero_info.setSpacing(4)
+        v_hero_info.setSpacing(3)
 
-        lbl_app_name = QLabel(f"{constants.APP_NAME} - {constants.APP_FULL_NAME}")
-        lbl_app_name.setStyleSheet("font-size: 17px; font-weight: 700; color: #4c1d95;")
+        lbl_app_name = QLabel(f"{constants.APP_NAME} — {constants.APP_FULL_NAME}")
+        lbl_app_name.setObjectName("dialogTitle")
+        lbl_app_name.setWordWrap(True)
         v_hero_info.addWidget(lbl_app_name)
 
         lbl_app_sub = QLabel(constants.APP_SUBTITLE)
-        lbl_app_sub.setStyleSheet("font-size: 13px; color: #475569;")
+        lbl_app_sub.setObjectName("dialogSubtitle")
+        lbl_app_sub.setWordWrap(True)
         v_hero_info.addWidget(lbl_app_sub)
 
-        # Badges row (Version, Date, Offline)
-        h_badges = QHBoxLayout()
-        h_badges.setSpacing(8)
+        lbl_meta = QLabel(
+            f"รุ่น {constants.APP_VERSION} • เผยแพร่ {constants.APP_RELEASE_DATE} • ทำงานแบบออฟไลน์ภายในเครื่อง"
+        )
+        lbl_meta.setObjectName("helperText")
+        lbl_meta.setWordWrap(True)
+        v_hero_info.addWidget(lbl_meta)
 
-        lbl_ver_badge = QLabel(f"เวอร์ชัน {constants.APP_VERSION}")
-        lbl_ver_badge.setStyleSheet("""
-            background-color: #f5f3ff;
-            color: #5b21b6;
-            border: 1px solid #ddd6fe;
-            border-radius: 10px;
-            font-size: 11.5px;
-            font-weight: 600;
-            padding: 2px 9px;
-        """)
-        h_badges.addWidget(lbl_ver_badge)
-
-        lbl_date_badge = QLabel(constants.APP_RELEASE_DATE)
-        lbl_date_badge.setStyleSheet("""
-            background-color: #f1f5f9;
-            color: #475569;
-            border: 1px solid #e2e8f0;
-            border-radius: 10px;
-            font-size: 11.5px;
-            padding: 2px 9px;
-        """)
-        h_badges.addWidget(lbl_date_badge)
-
-        lbl_offline_badge = QLabel("100% Offline (Air-Gapped)")
-        lbl_offline_badge.setStyleSheet("""
-            background-color: #ecfdf5;
-            color: #047857;
-            border: 1px solid #a7f3d0;
-            border-radius: 10px;
-            font-size: 11.5px;
-            font-weight: 600;
-            padding: 2px 9px;
-        """)
-        h_badges.addWidget(lbl_offline_badge)
-        h_badges.addStretch()
-
-        v_hero_info.addLayout(h_badges)
         h_hero.addLayout(v_hero_info, 1)
+        root.addWidget(header)
 
-        layout.addWidget(card_hero)
-
-        # ---------------------------------------------------------------------
-        # Tab Widget
-        # ---------------------------------------------------------------------
+        # Tabs Body
+        body = QVBoxLayout()
+        body.setContentsMargins(20, 14, 20, 14)
         tabs = QTabWidget()
         tabs.addTab(self.create_overview_tab(), "ภาพรวมระบบ")
-        tabs.addTab(self.create_changelog_tab(), "ประวัติการอัปเดต (Changelog)")
-        tabs.addTab(self.create_specs_tab(), "ข้อมูลสเปก & สภาพแวดล้อม")
-        layout.addWidget(tabs, 1)
+        tabs.addTab(self.create_changelog_tab(), "ประวัติการอัปเดต")
+        tabs.addTab(self.create_specs_tab(), "ข้อมูลสภาพแวดล้อม")
+        body.addWidget(tabs, 1)
+        root.addLayout(body, 1)
 
-        # ---------------------------------------------------------------------
-        # Bottom Button Bar
-        # ---------------------------------------------------------------------
-        h_bottom = QHBoxLayout()
-        h_bottom.setSpacing(10)
-
+        # Standardized Footer
+        footer, h_bottom = self.build_footer()
         lbl_org = QLabel(f"หน่วยงาน: {constants.APP_ORGANIZATION}")
-        lbl_org.setStyleSheet("font-size: 12px; color: #64748b;")
+        lbl_org.setObjectName("helperText")
         h_bottom.addWidget(lbl_org)
-
         h_bottom.addStretch()
 
-        btn_close = QPushButton("ปิด")
-        btn_close.setObjectName("btnClose")
-        btn_close.clicked.connect(self.accept)
+        btn_close = QPushButton("ปิดหน้าต่าง")
+        btn_close.setObjectName("secondaryButton")
+        btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_close.clicked.connect(self.reject)
         h_bottom.addWidget(btn_close)
+        root.addWidget(footer)
 
-        layout.addLayout(h_bottom)
+        self.configure_dialog_buttons(primary_btn=btn_close)
 
-    # -------------------------------------------------------------------------
-    # Tab 1: Overview Tab
-    # -------------------------------------------------------------------------
     def create_overview_tab(self) -> QWidget:
         scroll = QScrollArea()
+        scroll.setObjectName("borderlessScrollArea")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
 
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(18, 16, 18, 16)
-        lay.setSpacing(14)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(12)
 
         lbl_desc = QLabel(
-            "<b>CODS (Court Official Document System)</b> เป็นระบบคอมพิวเตอร์ช่วยเจ้าหน้าที่ธุรการศาลและศาลยุติธรรม "
-            "จัดทำรายงานกระบวนพิจารณาและคำพิพากษาตามยอม จากไฟล์ตารางนัด Excel (.xlsx) สู่เอกสารราชการ Microsoft Word (.docx) "
-            "ตามแบบพิมพ์มาตรฐาน ๒๒ ของสำนักงานศาลยุติธรรมอย่างแม่นยำและรวดเร็ว"
+            "ระบบ CODS ช่วยเจ้าหน้าที่ศาลยุติธรรมจัดทำรายงานกระบวนพิจารณา รายงานกระบวนพิจารณาออนไลน์ "
+            "คำพิพากษาตามยอม และรายงานเจ้าหน้าที่ (แบบพิมพ์ ๒๒, ๒๓ และ ๓๐) "
+            "จากไฟล์ตารางนัด Excel (.xlsx / .xls) สู่เอกสาร Microsoft Word (.docx)"
         )
+        lbl_desc.setObjectName("cardDesc")
         lbl_desc.setWordWrap(True)
-        lbl_desc.setStyleSheet("font-size: 13px; line-height: 1.5; color: #334155;")
         lay.addWidget(lbl_desc)
 
-        # Key Highlights Box
         box_hl = QFrame()
-        box_hl.setStyleSheet("""
-            QFrame {
-                background-color: #f8fafc;
-                border: 1px solid #e2e8f0;
-                border-radius: 8px;
-                padding: 10px 14px;
-            }
-        """)
+        box_hl.setObjectName("previewCalloutBox")
         v_hl = QVBoxLayout(box_hl)
+        v_hl.setContentsMargins(14, 12, 14, 12)
         v_hl.setSpacing(6)
 
         highlights = [
-            ("100% Offline & Air-Gapped", "ทำงานภายในเครื่อง 100% ไม่ส่งข้อมูลออกภายนอก ปลอดภัยตามมาตรฐานศาล"),
-            ("ระบบฐานข้อมูล SQLite ในตัว", "จัดเก็บข้อมูลคู่บัลลังก์ แม่แบบย่อหน้า และการตั้งค่าอย่างถาวรด้วย ACID & WAL"),
-            ("จับคู่บัลลังก์ & จัดลำดับผู้มาศาล", "จดจำคู่ผู้พิพากษาอัตโนมัติ และจัดเรียงลำดับผู้มาศาลตามธรรมเนียมปฏิบัติ"),
-            ("ระบบบำรุงรักษา Inno Setup", "รองรับการอัปเดตเวอร์ชัน ซ่อมแซมระบบ และปกป้องข้อมูลคดีเดิม 100%")
+            ("ทำงานแบบออฟไลน์ภายในเครื่อง", "ประมวลผลและจัดเก็บข้อมูลทั้งหมดในเครื่อง ไม่เชื่อมต่อเครือข่ายภายนอก"),
+            ("ฐานข้อมูล SQLite ภายในเครื่อง", "จัดเก็บคู่องค์คณะ แม่แบบย่อหน้า บทบาทผู้มาศาล และการตั้งค่าอย่างเป็นระบบ"),
+            ("จับคู่องค์คณะและจัดลำดับผู้มาศาล", "เติมชื่อองค์คณะอัตโนมัติ และจัดเรียงผู้มาศาลตามธรรมเนียมปฏิบัติของศาล"),
+            ("ตรวจสอบและกู้คืนแม่แบบ Word", "ตรวจสอบความครบถ้วนของตัวแปรในแม่แบบและสำรองไฟล์เดิมก่อนกู้คืน"),
         ]
         for title, desc in highlights:
             row = QHBoxLayout()
             row.setSpacing(8)
             ico = QLabel()
-            ico.setPixmap(get_pixmap("check", color="#16a34a", size=14))
+            ico.setPixmap(get_pixmap("check", color=COLOR_SUCCESS, size=14))
             row.addWidget(ico, 0, Qt.AlignmentFlag.AlignTop)
             lbl = QLabel(f"<b>{title}:</b> {desc}")
-            lbl.setStyleSheet("font-size: 12.5px; color: #334155;")
+            lbl.setObjectName("cardDesc")
             lbl.setWordWrap(True)
             row.addWidget(lbl, 1)
             v_hl.addLayout(row)
-
         lay.addWidget(box_hl)
 
-        # Folder paths & Action buttons
-        lay.addSpacing(2)
-        lbl_folders_title = QLabel("ตำแหน่งโฟลเดอร์จัดเก็บข้อมูลและแม่แบบในเครื่อง:")
-        lbl_folders_title.setStyleSheet("font-size: 13px; font-weight: 600; color: #1e293b;")
+        lbl_folders_title = QLabel("ตำแหน่งโฟลเดอร์จัดเก็บข้อมูลและแม่แบบ")
+        lbl_folders_title.setObjectName("fieldLabel")
         lay.addWidget(lbl_folders_title)
 
         data_dir = storage_service.resolve_data_dir()
         templates_dir = storage_service.get_templates_dir()
 
-        # Row 1: Data folder
-        h_data = QHBoxLayout()
-        h_data.setSpacing(10)
-        lbl_data_path = QLabel(f"<b>ฐานข้อมูล:</b> <span style='color: #475569;'>{data_dir}</span>")
-        lbl_data_path.setStyleSheet("font-size: 12px;")
-        lbl_data_path.setWordWrap(True)
-        h_data.addWidget(lbl_data_path, 1)
+        for label_txt, dir_path, btn_txt in [
+            ("ฐานข้อมูล:", data_dir, "เปิดโฟลเดอร์ฐานข้อมูล"),
+            ("แม่แบบ Word:", templates_dir, "เปิดโฟลเดอร์แม่แบบ"),
+        ]:
+            h_row = QHBoxLayout()
+            h_row.setSpacing(10)
+            lbl_path = QLabel(f"<b>{label_txt}</b> {dir_path}")
+            lbl_path.setObjectName("helperText")
+            lbl_path.setWordWrap(True)
+            h_row.addWidget(lbl_path, 1)
 
-        btn_open_data = QPushButton("เปิดโฟลเดอร์ฐานข้อมูล")
-        btn_open_data.setObjectName("btnActionSmall")
-        btn_open_data.setIcon(get_icon("folder-open", color="#4c1d95", size=14))
-        btn_open_data.clicked.connect(lambda: _open_folder_in_explorer(data_dir))
-        h_data.addWidget(btn_open_data)
-        lay.addLayout(h_data)
-
-        # Row 2: Templates folder
-        h_tpl = QHBoxLayout()
-        h_tpl.setSpacing(10)
-        lbl_tpl_path = QLabel(f"<b>แม่แบบ Word:</b> <span style='color: #475569;'>{templates_dir}</span>")
-        lbl_tpl_path.setStyleSheet("font-size: 12px;")
-        lbl_tpl_path.setWordWrap(True)
-        h_tpl.addWidget(lbl_tpl_path, 1)
-
-        btn_open_tpl = QPushButton("เปิดโฟลเดอร์แม่แบบ")
-        btn_open_tpl.setObjectName("btnActionSmall")
-        btn_open_tpl.setIcon(get_icon("folder-open", color="#4c1d95", size=14))
-        btn_open_tpl.clicked.connect(lambda: _open_folder_in_explorer(templates_dir))
-        h_tpl.addWidget(btn_open_tpl)
-        lay.addLayout(h_tpl)
+            btn_open = QPushButton(btn_txt)
+            btn_open.setObjectName("secondaryButtonSmall")
+            btn_open.setIcon(get_icon("folder-open", color=COLOR_PRIMARY, size=14))
+            btn_open.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn_open.clicked.connect(lambda _=False, p=dir_path: self._open_folder_safe(p))
+            h_row.addWidget(btn_open)
+            lay.addLayout(h_row)
 
         lay.addStretch()
         scroll.setWidget(w)
         return scroll
 
-    # -------------------------------------------------------------------------
-    # Tab 2: Changelog Tab
-    # -------------------------------------------------------------------------
     def create_changelog_tab(self) -> QWidget:
         scroll = QScrollArea()
+        scroll.setObjectName("borderlessScrollArea")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
 
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(18, 16, 18, 16)
-        lay.setSpacing(14)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(12)
 
         for entry in getattr(constants, "APP_CHANGELOG", []):
             card = QFrame()
-            card.setStyleSheet("""
-                QFrame {
-                    background-color: #ffffff;
-                    border: 1.5px solid #e2e8f0;
-                    border-radius: 8px;
-                    padding: 12px 14px;
-                }
-            """)
+            card.setObjectName("innerGroupFrame")
             v_card = QVBoxLayout(card)
-            v_card.setSpacing(8)
+            v_card.setContentsMargins(14, 12, 14, 12)
+            v_card.setSpacing(6)
 
-            # Header row
             h_card_top = QHBoxLayout()
-            h_card_top.setSpacing(8)
-
-            lbl_v = QLabel(f"เวอร์ชัน {entry.get('version')}")
-            lbl_v.setStyleSheet("font-size: 14.5px; font-weight: 700; color: #4c1d95;")
+            lbl_v = QLabel(f"รุ่น {entry.get('version')}")
+            lbl_v.setObjectName("cardSubTitle")
             h_card_top.addWidget(lbl_v)
-
-            lbl_d = QLabel(f"•  {entry.get('date')}")
-            lbl_d.setStyleSheet("font-size: 12.5px; color: #64748b;")
+            lbl_d = QLabel(f"• {entry.get('date')}")
+            lbl_d.setObjectName("helperText")
             h_card_top.addWidget(lbl_d)
             h_card_top.addStretch()
             v_card.addLayout(h_card_top)
@@ -389,10 +230,10 @@ class AboutDialog(QDialog):
                 r = QHBoxLayout()
                 r.setSpacing(8)
                 ico = QLabel()
-                ico.setPixmap(get_pixmap("check", color="#7c3aed", size=13))
+                ico.setPixmap(get_pixmap("check", color=COLOR_PRIMARY, size=13))
                 r.addWidget(ico, 0, Qt.AlignmentFlag.AlignTop)
                 lbl = QLabel(hl)
-                lbl.setStyleSheet("font-size: 12.5px; color: #334155; line-height: 1.35;")
+                lbl.setObjectName("cardDesc")
                 lbl.setWordWrap(True)
                 r.addWidget(lbl, 1)
                 v_card.addLayout(r)
@@ -403,59 +244,50 @@ class AboutDialog(QDialog):
         scroll.setWidget(w)
         return scroll
 
-    # -------------------------------------------------------------------------
-    # Tab 3: System Specifications Tab
-    # -------------------------------------------------------------------------
     def create_specs_tab(self) -> QWidget:
         scroll = QScrollArea()
+        scroll.setObjectName("borderlessScrollArea")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
 
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(18, 16, 18, 16)
-        lay.setSpacing(12)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(10)
 
-        lbl_head = QLabel("ข้อมูลจำเพาะระบบและสภาพแวดล้อมการทำงาน (Runtime Environment):")
-        lbl_head.setStyleSheet("font-size: 13.5px; font-weight: 600; color: #1e293b;")
+        lbl_head = QLabel("ข้อมูลจำเพาะระบบและสภาพแวดล้อมการทำงาน")
+        lbl_head.setObjectName("fieldLabel")
         lay.addWidget(lbl_head)
 
         specs_table = [
             ("ชื่อระบบ", f"{constants.APP_FULL_NAME} ({constants.APP_NAME})"),
-            ("หมายเลขเวอร์ชัน", f"{constants.APP_VERSION} (Build: {constants.APP_RELEASE_DATE})"),
-            ("ระดับความปลอดภัย", "100% Offline / Air-Gapped (ปลอดภัยสูงสุด ไม่ใช้อินเทอร์เน็ต)"),
-            ("มาตรฐานเอกสาร", "แบบพิมพ์กระบวนพิจารณา ๒๒ (ศาลยุติธรรม)"),
-            ("Python Runtime", f"Python {platform.python_version()} ({platform.architecture()[0]})"),
-            ("UI Framework", "PySide6 (Qt for Python 6.12+)"),
-            ("ระบบฐานข้อมูล", "SQLite 3 Engine (ACID Transactional, WAL Concurrency)"),
-            ("ระบบปฏิบัติการ", f"{platform.system()} {platform.release()} (Build {platform.version()})"),
-            ("ตัวสร้างตัวติดตั้ง", "Inno Setup Compiler 6.7.1 (LZMA2 Ultra Compression)")
+            ("รุ่นโปรแกรม", f"{constants.APP_VERSION} ({constants.APP_RELEASE_DATE})"),
+            ("โหมดการทำงาน", "ออฟไลน์ภายในเครื่อง"),
+            ("แบบพิมพ์ที่รองรับ", "แบบพิมพ์ ๒๒ (รายงานกระบวนฯ / ออนไลน์), แบบพิมพ์ ๓๐ (คำพิพากษาตามยอม), แบบพิมพ์ ๒๓ (รายงานเจ้าหน้าที่)"),
+            ("Python", f"Python {platform.python_version()} ({platform.architecture()[0]})"),
+            ("PySide6", f"PySide6 {PySide6.__version__}"),
+            ("ฐานข้อมูล", "SQLite 3"),
+            ("ระบบปฏิบัติการ", f"{platform.system()} {platform.release()}"),
         ]
 
         card = QFrame()
-        card.setStyleSheet("""
-            QFrame {
-                background-color: #ffffff;
-                border: 1.5px solid #e2e8f0;
-                border-radius: 8px;
-                padding: 10px 14px;
-            }
-        """)
+        card.setObjectName("innerGroupFrame")
         v_card = QVBoxLayout(card)
-        v_card.setSpacing(6)
+        v_card.setContentsMargins(14, 12, 14, 12)
+        v_card.setSpacing(8)
 
         for label, val in specs_table:
             row = QHBoxLayout()
-            lbl_k = QLabel(f"•  {label}:")
-            lbl_k.setStyleSheet("font-size: 12.5px; font-weight: 600; color: #475569; min-width: 140px;")
-            row.addWidget(lbl_k)
+            row.setSpacing(12)
+            lbl_k = QLabel(label)
+            lbl_k.setObjectName("fieldLabel")
+            lbl_k.setFixedWidth(135)
+            row.addWidget(lbl_k, 0, Qt.AlignmentFlag.AlignTop)
 
             lbl_v = QLabel(val)
-            lbl_v.setStyleSheet("font-size: 12.5px; color: #0f172a;")
+            lbl_v.setObjectName("cardDesc")
             lbl_v.setWordWrap(True)
             row.addWidget(lbl_v, 1)
-
             v_card.addLayout(row)
 
         lay.addWidget(card)

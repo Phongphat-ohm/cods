@@ -1,6 +1,8 @@
 # บริการประมวลผลเอกสาร, Excel และระบบตัวแปรแม่แบบ (Services & Template Engine)
 
-เอกสารนี้ลงรายละเอียดเชิงลึกของ Service Layer ทั้ง 5 ตัว (นอกเหนือจาก `storage_service.py` ที่อยู่ใน [database-and-storage.md](database-and-storage.md))
+เอกสารนี้ลงรายละเอียดเชิงลึกของ Service Layer ทั้งหมด (นอกเหนือจาก `storage_service.py` ที่อยู่ใน [database-and-storage.md](database-and-storage.md))
+
+> **PEP 562 Lazy Loading (`services/__init__.py`)**: แพ็กเกจ `services` ใช้ `__getattr__` ใน `services/__init__.py` เพื่อโหลดโมดูลย่อย (`excel_service`, `docx_service`, `storage_service`, `icon_service`, `startup_service`, `template_share_service`) แบบ Lazy เมื่อมีการเรียกใช้จริง ช่วยป้องกันการโหลด `openpyxl`, `lxml` และ SQLite ล่วงหน้าก่อนที่ Splash Screen จะปรากฏขึ้น
 
 ---
 
@@ -46,6 +48,7 @@
 - **Auto-Comma Formatting**: หากชื่อตัวแปรมีคำบ่งชี้ตัวเลข/เงิน (`number`, `currency`, `เงิน`, `บาท`, `จำนวน`, `ยอด`, `ราคา`, `ทุนทรัพย์`, `ดอกเบี้ย`) จะจัดรูปคอมม่าอัตโนมัติผ่าน `format_number_comma()`
 - **Thai Numeral Key Aliases**: สร้าง alias อัตโนมัติสำหรับคีย์ที่มีเลข `1`/`2` เป็น `๑`/`๒` (เช่น `judge_1_name` → `judge_๑_name`)
 - **Court Name Deduplication**: ตัดคำว่า `ศาล` ที่นำหน้าออกก่อนแทนที่ เพื่อป้องกันคำซ้ำ `"ศาลศาล..."` ในแม่แบบ
+- **System Report Presets & Word XML Mutation Engine (`_apply_report_preset_mutations`)**: เมื่อผู้ใช้เลือกชุดแม่แบบมาตรฐานระบบ (System Report Presets) เช่น รายงานกรณีจำเลยขาดนัดหรือเลื่อนคดี กลไก `_apply_report_preset_mutations()` จะปรับแก้โครงสร้าง XML ใน `word/document.xml` โดยตรง (เช่น การปรับย่อหน้า/ข้อความมาตรฐานในหัวและท้ายรายงาน) อย่างปลอดภัยโดยไม่ทำให้การจัดหน้าต้นฉบับเสียหาย
 
 ### 2.2 เอกสารทั้ง 3 ประเภทที่รองรับ
 
@@ -118,7 +121,33 @@
 
 ## 5. คลังไอคอน Vector SVG (`services/icon_service.py`)
 
-- ใช้ไอคอนสไตล์ Lucide แบบ Vector SVG ขนาด 24×24 จำนวน **36 ไอคอน** ฝังเป็น inline path ในโค้ด (ไม่มี Emoji เพื่อความคมชัดและเป็นทางการ 100%)
-- สีเริ่มต้นคือ `#4c1d95` (Judicial Purple) รองรับการย้อมสี (`color`) และความหนาเส้น (`stroke_width`) แบบไดนามิก
-- เรนเดอร์ผ่าน `QSvgRenderer` + `QPainter` (Antialiasing) พร้อมระบบ **Memory Cache** (`_PIXMAP_CACHE` และ `_ICON_CACHE`) แยกตาม `(icon_name, color, size, stroke_width)`
+- ใช้ไอคอนสไตล์ Lucide แบบ Vector SVG ฝังเป็น inline path ในโค้ด (ไม่มี Emoji เพื่อความคมชัดและเป็นทางการ 100%)
+- ใช้ **`viewBox="-2 -2 28 28"`** (เพิ่ม padding รอบขอบเพื่อป้องกัน stroke ถูกตัด) และเรนเดอร์แบบ **2x DPR (High-DPI)** (`devicePixelRatio = 2.0`) ผ่าน `QSvgRenderer` + `QPainter` (Antialiasing) เพื่อให้คมชัดบนจอความละเอียดสูงทุกสเกล
+- สีเริ่มต้นคือ `#4c1d95` (Judicial Purple) รองรับการย้อมสี (`color`) และความหนาเส้น (`stroke_width`) แบบไดนามิก พร้อมระบบ **Memory Cache** (`_PIXMAP_CACHE` และ `_ICON_CACHE`) แยกตาม `(icon_name, color, size, stroke_width)`
 - จัดเตรียม helper `get_app_logo_pixmap(size)` และ `get_app_logo_icon()` สำหรับโหลด `logo.png` (พร้อม fallback เป็นไอคอนตาชั่ง `scale`)
+
+---
+
+## 6. ไปป์ไลน์เริ่มต้นระบบ (`services/startup_service.py`)
+
+รันขั้นตอนการเตรียมระบบจริงที่วัดผลได้โดยไม่มี Fake Timer และสรุปผลลงใน dataclass **`StartupReport`**:
+1. **`step_load_fonts_and_theme(app, report)`**: โหลดฟอนต์ Kanit 5 น้ำหนักหลัก, ตั้งค่า Global QSS, โลโก้หน้าต่าง และลงทะเบียน `.cods` File Association บน HKCU
+2. **`step_init_database(report)`**: เรียก `storage_service.check_and_recover_db()` เพื่อตรวจสอบและกู้คืนไฟล์ฐานข้อมูลที่เสียหายก่อนเรียก `storage_service.init_db()`
+3. **`step_preload_library_data(report)`**: โหลดจำนวนแม่แบบย่อหน้า, คู่องค์คณะ, บทบาทผู้มาศาล, ประวัติไฟล์ล่าสุด และชื่อศาลเริ่มต้นจาก SQLite
+4. **`step_verify_word_templates(report, templates_dir)`**: ตรวจสุขภาพไฟล์แม่แบบ Word ทุกตัวและกู้คืนอัตโนมัติจาก `default_templates/` หากพบไฟล์สูญหายหรือเสียหาย
+5. **`step_load_document_engines(report)`**: เตรียมโหลด `excel_service` และ `docx_service` ล่วงหน้าเพื่อให้พร้อมใช้งานทันทีเมื่อเข้าหน้าหลัก
+
+---
+
+## 7. บริการแชร์แพ็กเกจแม่แบบ Offline (`services/template_share_service.py`)
+
+- **Export / Import แพ็กเกจ `.cods`** (โครงสร้าง ZIP ที่มี `manifest.json` พร้อม `SCHEMA_VERSION = 1`): รองรับการส่งออกและนำเข้าแม่แบบย่อหน้าส่วนตัว, System Report Presets ที่แก้ไขแล้ว, คู่องค์คณะผู้พิพากษา, บทบาทผู้มาศาล, การตั้งค่าศาล/แพลตฟอร์มออนไลน์ และแม่แบบ Word (`.docx`) โดยไม่รวมข้อมูลส่วนตัวหรือข้อมูลเฉพาะเครื่อง
+- **Windows File Association (`register_cods_file_association`)**: ลงทะเบียนนามสกุล `.cods` (`ProgID: CODS.TemplatePackage`) ภายใต้ `HKCU\Software\Classes` (ไม่ต้องใช้สิทธิ์ Admin) เพื่อแสดงไอคอน `logo.ico` บน File Explorer และรองรับการดับเบิลคลิกเพื่อเปิดนำเข้าผ่าน IPC
+
+---
+
+## 8. บริการตรวจสอบและสรุปเอกสาร (`services/doc_summary_service.py`)
+
+- ตรรกะ Pure-logic สำหรับตรวจสอบความครบถ้วนและสร้างโครงสร้างสรุปข้อมูลก่อนส่งออก Word ครอบคลุมเอกสารทั้ง 4 ประเภทใน `DOC_TYPE_META` (`report`, `online_report`, `compromise`, `officer_report`)
+- **`build_summary_sections(doc_type, payload)`**: คืนค่า `(sections, errors, warnings)` โดยระบุสถานะรายฟิลด์ (`ok`, `missing_required`, `missing_optional`, `info`) และ `target_section_idx` เพื่อให้ UI ทั้ง `InlineDocumentSummaryWidget` (แท็บ 4) และ `DocumentSummaryDialog` (Modal) สามารถพาผู้ใช้กระโดดกลับไปแก้ไขส่วนที่ขาดได้ทันที
+- **`find_unfilled_tags(paragraphs)`**: ตรวจหาแท็กตัวแปร `{{var}}`, `{var}`, `[var]` ที่ยังไม่ได้แทนที่ค่าในย่อหน้าสุดท้ายและแจ้งเตือนก่อนสร้างเอกสาร

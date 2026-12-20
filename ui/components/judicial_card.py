@@ -6,6 +6,7 @@ from typing import Optional
 from PySide6.QtWidgets import QWidget, QFrame
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QPainter, QPainterPath, QColor, QPen, QBrush
+from ui.theme import COLOR_PRIMARY, COLOR_BORDER_STANDARD, COLOR_SLATE_MUTED
 
 
 class JudicialAccentCard(QFrame):
@@ -15,12 +16,12 @@ class JudicialAccentCard(QFrame):
     """
     def __init__(
         self,
-        stripe_color: str = "#4c1d95",
-        border_color: str = "#ddd6fe",
-        bg_color: str = "#f8fafc",
-        stripe_width: int = 5,
+        stripe_color: str = COLOR_PRIMARY,
+        border_color: str = COLOR_BORDER_STANDARD,
+        bg_color: str = COLOR_SLATE_MUTED,
+        stripe_width: int = 4,
         radius: int = 8,
-        parent: Optional[QWidget] = None
+        parent: Optional[QWidget] = None,
     ):
         super().__init__(parent)
         self.stripe_color = QColor(stripe_color)
@@ -30,27 +31,30 @@ class JudicialAccentCard(QFrame):
         self.radius = radius
 
     def paintEvent(self, event):
+        w = self.width()
+        h = self.height()
+        if w < 4 or h < 4:
+            return
+
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        w = self.width()
-        h = self.height()
         rect = QRectF(1.0, 1.0, w - 2.0, h - 2.0)
-
         path = QPainterPath()
         path.addRoundedRect(rect, self.radius, self.radius)
 
         # 1. Fill card background
         painter.fillPath(path, QBrush(self.bg_color))
 
-        # 2. Paint left accent stripe cleanly clipped within rounded card corners
+        # 2. Draw outer rounded border first so left stripe sits cleanly inside
+        pen = QPen(self.border_color, 1.0)
+        painter.setPen(pen)
+        painter.drawPath(path)
+
+        # 3. Paint left accent stripe clipped cleanly within rounded card corners
         painter.save()
         painter.setClipPath(path)
         stripe_rect = QRectF(rect.x(), rect.y(), float(self.stripe_width), rect.height())
         painter.fillRect(stripe_rect, self.stripe_color)
         painter.restore()
-
-        # 3. Draw outer rounded border
-        pen = QPen(self.border_color, 1.5)
-        painter.setPen(pen)
-        painter.drawPath(path)
+        painter.end()

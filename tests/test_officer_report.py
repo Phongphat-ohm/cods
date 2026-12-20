@@ -252,6 +252,7 @@ class TestOfficerReport(unittest.TestCase):
         win = CODSMainWindow()
         win.excel_rows = [{"คดีดำ": "ผบE100/2569", "โจทก์": "โจทก์เดิม", "จำเลย": "จำเลยเดิม"}]
         win.mapping = {"case_black_no": "คดีดำ", "plaintiff_name": "โจทก์", "defendant_name": "จำเลย"}
+        win.page_table.set_table_data(["คดีดำ", "โจทก์", "จำเลย"], win.excel_rows, "test.xlsx", win.mapping)
         win.selected_row_data = win.excel_rows[0]
         win.handle_doc_type_selected("report", is_online=False)
 
@@ -271,6 +272,8 @@ class TestOfficerReport(unittest.TestCase):
         self.assertEqual(win.current_doc_type, "compromise")
         self.assertEqual(win.page_form.quick_switch_bar.visible_target_types(), ["report", "officer_report"])
         self.assertEqual(win.page_form.case_info_widget.txt_case_black.text(), "ผบE999/2569")
+        # Clean teardown in headless test without blocking on unsaved-changes dialog
+        win.current_step = 0
         win.close()
 
 

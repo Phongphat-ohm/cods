@@ -22,6 +22,9 @@ python -m pip install -r requirements.txt
 
 # 2. รันโปรแกรมในโหมดพัฒนา (หรือดับเบิลคลิก run.bat)
 python main.py
+
+# 3. รันโหมด Auto-Reload สำหรับพัฒนา UI (รีสตาร์ตโปรแกรมอัตโนมัติเมื่อบันทึกไฟล์ .py)
+python dev.py
 ```
 
 ---
@@ -41,17 +44,17 @@ flowchart LR
     B --> C["dist/CODS/CODS.exe<br/>(One-Dir Bundle)"]
     C --> D["[2/3] Sync Assets<br/>templates/, default_templates/,<br/>logo.ico, logo.png"]
     D --> E["[3/3] Inno Setup 6<br/>ISCC.exe installer_inno.iss"]
-    E --> F["dist_installer/<br/>CODS_Setup_v1.4.exe"]
+    E --> F["dist_installer/<br/>CODS_Setup_v2.0_Test_version.exe"]
 ```
 
 1. **เตรียมไอคอน**: หากยังไม่มี `logo.ico` แต่มี `logo.png` สคริปต์จะแปลงให้อัตโนมัติด้วย `PySide6.QtGui.QImage`
 2. **[1/3] PyInstaller (`cods.spec`)**:
    - **โหมด**: **One-Dir (`COLLECT`)** (`console=False`, `upx=True`, `icon=logo.ico`) สร้าง `dist/CODS/CODS.exe`
-   - **Included `datas`**: `fonts/`, `templates/`, `default_templates/`, `logo.png`, `logo.ico`
+   - **Included `datas`**: `assets/`, `fonts/`, `templates/`, `default_templates/`, `logo.png`, `logo.ico`
    - **`hiddenimports` (16 โมดูล)**: `PySide6` (`QtCore`, `QtGui`, `QtWidgets`, `QtSvg`), `openpyxl`, `xlrd`, `docx`, `lxml`, `lxml.etree`, `sqlite3`, `uuid`, `shutil`, `json`, `ui.main_window`, `ui.components.splash_screen`
    - **`excludes` (10 แพ็กเกจเพื่อลดขนาด)**: `tkinter`, `unittest`, `pydoc`, `pdb`, `matplotlib`, `scipy`, `numpy`, `pandas`, `torch`, `tensorflow`
 3. **[2/3] Asset Synchronization**: คัดลอกไฟล์ใน `templates/`, `default_templates/`, `logo.ico` และ `logo.png` ไปวางที่ชั้นนอกสุดของ `dist/CODS/` เพื่อความแน่นอนในการอ้างอิง Path ของ PyInstaller 6+ และ Inno Setup
-4. **[3/3] ค้นหา `ISCC.exe` และคอมไพล์ `installer_inno.iss`**: `find_iscc_path()` ค้นหา `ISCC.exe` ตามลำดับจาก Path ประจำเครื่อง → `PATH` → Windows Registry (`HKLM`/`HKCU` Uninstall keys) → โฟลเดอร์มาตรฐานของ Inno Setup 5/6 แล้วสร้างไฟล์ `dist_installer/CODS_Setup_v1.4.exe`
+4. **[3/3] ค้นหา `ISCC.exe` และคอมไพล์ `installer_inno.iss`**: `find_iscc_path()` ค้นหา `ISCC.exe` ตามลำดับจาก Path ประจำเครื่อง → `PATH` → Windows Registry (`HKLM`/`HKCU` Uninstall keys) → โฟลเดอร์มาตรฐานของ Inno Setup 5/6 แล้วสร้างไฟล์ `dist_installer/CODS_Setup_v2.0_Test_version.exe`
 
 ---
 
@@ -66,11 +69,12 @@ flowchart LR
 | **สถาปัตยกรรมและการบีบอัด** | 64-bit (`x64compatible`), `Compression=lzma2/ultra64`, `SolidCompression=yes` |
 | **ปิดโปรแกรมที่เปิดค้าง** | `CloseApplications=yes`, `CloseApplicationsFilter=CODS.exe,JADS.exe` |
 | **การรักษาข้อมูลผู้ใช้** | โฟลเดอร์ `{app}\data` มี flag `uninsneveruninstall`; ส่วน `[Files]` ยกเว้น `data\*` ออกจากชุดอัปเดตหลัก และยกเว้น `*.db, *.db-wal, *.db-shm, *.migrated, *.tmp*` ไม่ให้ถูกเขียนทับ |
+| **การลงทะเบียนไฟล์ `.cods`** | ตั้งค่า `ChangesAssociations=yes` และส่วน `[Registry]` เพื่อผูกนามสกุล `.cods` (`CODS.TemplatePackage`) กับไอคอน `logo.ico` และคำสั่งเปิดไฟล์เข้า `CODS.exe` ภายใต้ `HKCU` (รองรับการดับเบิลคลิกไฟล์ `.cods` ทันทีโดยไม่ต้องใช้สิทธิ์ Admin) |
 | **การลบตอน Uninstall** | `[UninstallDelete]` ลบเฉพาะไฟล์ชั่วคราว (`*.tmp`, `data\cache`, `data\crash.log`) โดยคง `data\cods.db` ไว้ครบถ้วน |
 
 ### Maintenance Mode (Pascal Script `[Code]`)
 เมื่อตรวจพบการติดตั้งเดิมผ่าน Registry (`HKCU`/`HKLM`) หรือ `{localappdata}\Programs\CODS\CODS.exe` ตัวติดตั้งจะเปิดหน้า **Maintenance Mode** ให้เลือก 3 โหมดอัตโนมัติ:
-1. **อัปเดต (Update)** — ค่าเริ่มต้น: ข้ามหน้าเลือกโฟลเดอร์ อัปเดตไฟล์ระบบเป็น v1.4 โดยคงฐานข้อมูล `cods.db` ไว้ 100%
+1. **อัปเดต (Update)** — ค่าเริ่มต้น: ข้ามหน้าเลือกโฟลเดอร์ อัปเดตไฟล์ระบบเป็น v2.0 Test version โดยคงฐานข้อมูล `cods.db` ไว้ 100%
 2. **ซ่อมแซม (Repair)** — เขียนทับและกู้คืนไฟล์ระบบและแม่แบบทั้งหมด
 3. **ถอนการติดตั้ง (Uninstall)** — ถามยืนยัน (แจ้งว่าโฟลเดอร์ `data` ยังปลอดภัย) แล้วเรียก `unins000.exe` แบบ synchronous
 
@@ -78,7 +82,7 @@ flowchart LR
 
 ## 4. ชุดทดสอบอัตโนมัติ (`tests/`)
 
-โปรเจกต์ใช้ `unittest` ร่วมกับ `PySide6.QtWidgets.QApplication` ครอบคลุม **4 ไฟล์, 6 คลาส, 36 Test Methods**
+โปรเจกต์ใช้ `unittest` ร่วมกับ `PySide6.QtWidgets.QApplication` ครอบคลุมทั้งหมด **9 ไฟล์ทดสอบ** ในโฟลเดอร์ `tests/`
 
 ### คำสั่งรันทดสอบ
 ```powershell
@@ -92,15 +96,18 @@ python -m unittest tests/test_template_variables.py -v
 python -m unittest tests.test_template_variables.TestTemplateChipKeyFilter -v
 ```
 
-### รายการชุดทดสอบทั้งหมด (36 Tests)
+### รายการชุดทดสอบทั้งหมด (9 ไฟล์)
 
-| ไฟล์ทดสอบ | คลาสทดสอบ | จำนวน | สิ่งที่ตรวจสอบ |
-| :--- | :--- | :---: | :--- |
-| [test_excel_loading.py](file:///d:/งาน/cods/tests/test_excel_loading.py) | `TestExcelLoading` | 2 | • `test_full_excel_propagation`: ตรวจการจับคู่หัวตาราง 11 คอลัมน์และการส่งข้อมูลเข้า `FormPage`, `OnlineFormPage`, `DocTypePage`<br>• `test_immediate_associate_judge_autofill`: ตรวจการเติมชื่อผู้พิพากษาคนที่ 2 อัตโนมัติทันทีจากฐานข้อมูลเมื่อโหลดแถวคดีหรือเปลี่ยนชื่อผู้พิพากษาคนที่ 1 |
-| [test_form_sections.py](file:///d:/งาน/cods/tests/test_form_sections.py) | `TestFormSections` | 5 | • `CaseInfoSectionWidget` โหลด/ดึงข้อมูลคดีและแยกวันที่ไทย<br>• `BenchPairingWidget` ตั้ง/อ่านชื่อองค์คณะ<br>• `CompromiseDetailsWidget` จัดรูปแบบคอมม่าสกุลเงินไทยและดึงข้อมูล<br>• `ParagraphsSectionWidget` เพิ่ม/เลื่อนขึ้น/ลบ/ล้าง `ParagraphCard`<br>• `DynamicVariablesPanel` สแกนตัวแปรแบบระบุชนิดข้อมูล (`{{วันนัด:วันที่}}`, `{{ค่าเสียหาย:ตัวเลข}}`) |
-| [test_template_resolution.py](file:///d:/งาน/cods/tests/test_template_resolution.py) | `TestTemplateResolutionAndLayout` | 5 | • ตรวจการเลือกไฟล์แม่แบบที่ถูกต้องสำหรับ `report` (`รายงานกระบวนพิจารณา.docx`), `compromise` (`คำพิพากษาตามยอม.docx`) และ `online_report` (`รายงานกระบวนพิจารณาออนใลน์.docx`)<br>• Regression test ยืนยันว่า `dynamic_variables_panel` ถูกซ่อนใน Section 3<br>• ยืนยันตำแหน่ง `compromise_widget.summary_card` ว่าอยู่เฉพาะใน Section 3 ไม่ซ้ำใน Section 2 |
-| [test_template_variables.py](file:///d:/งาน/cods/tests/test_template_variables.py) | `TestTemplateVariableService` | 6 | • `parse_variable_tag()` ทุกชนิดข้อมูล<br>• `format_thai_date_by_style()` ครบทั้ง 9 รูปแบบ<br>• แปลงวันที่จากสตริงไทย/สแลช/ISO<br>• `get_variable_replace_pattern()`, `validate_template_variable()` และ `docx_service.replace_in_nodes()` บน `lxml.etree` |
-| | `TestTypedVariableUIWidgets` | 5 | • ทดสอบ Widget รับข้อมูล: `ThaiDatePickerWidget`, `TimeVariableInputWidget`, `NumberVariableInputWidget`, `SelectVariableInputWidget` และ `VariableChipComponent` |
-| | `TestTemplateChipKeyFilter` | 13 | • พฤติกรรมปุ่ม `Backspace` / `Ctrl+A` / Boundary protection บนตัวแปรธรรมดาและตัวแปรแบบมี `:type:format`<br>• `SelectVariableInputWidget` autocomplete<br>• `format_text_as_chips_html()` ไม่รั่วไหล metadata<br>• Identity re-exports ของสถาปัตยกรรม Modular + `create_typed_variable_input()`<br>• การจัดรูปคอมม่าตัวเลข (`format_number_comma()` และ auto-format ใน `NumberVariableInputWidget`) |
+| ไฟล์ทดสอบ | ขอบเขตและสิ่งที่ตรวจสอบ |
+| :--- | :--- |
+| [test_excel_loading.py](file:///d:/งาน/cods/tests/test_excel_loading.py) | การจับคู่หัวตาราง Excel และการส่งข้อมูลเข้า `FormPage`, `OnlineFormPage`, `DocTypePage` รวมถึงการเติมชื่อผู้พิพากษาคนที่ 2 อัตโนมัติจากฐานข้อมูล |
+| [test_form_sections.py](file:///d:/งาน/cods/tests/test_form_sections.py) | คอมโพเนนต์ย่อยของแบบฟอร์มทั้งหมด: `CaseInfoSectionWidget`, `BenchPairingWidget`, `CompromiseDetailsWidget`, `ParagraphsSectionWidget`, `DynamicVariablesPanel` |
+| [test_officer_report.py](file:///d:/งาน/cods/tests/test_officer_report.py) | การจัดทำและการสร้างไฟล์เอกสารรายงานเจ้าหน้าที่ ตกลงกันได้ (แบบพิมพ์ ๒๓) |
+| [test_report_presets.py](file:///d:/งาน/cods/tests/test_report_presets.py) | System Report Presets ทั้ง 3 ชุด (สร้างอัตโนมัติ, ป้องกันการลบ, กู้คืนค่าเริ่มต้น) และกลไก Word XML Mutation (`_apply_report_preset_mutations`) |
+| [test_startup_loading.py](file:///d:/งาน/cods/tests/test_startup_loading.py) | ไปป์ไลน์เริ่มต้นระบบใน `services/startup_service.py` (`StartupReport`, ลำดับ `check_and_recover_db` → `init_db`, การตรวจและกู้คืนแม่แบบ Word) |
+| [test_template_resolution.py](file:///d:/งาน/cods/tests/test_template_resolution.py) | การเลือกไฟล์แม่แบบ Word สำหรับแต่ละประเภทเอกสาร และ Regression test ตำแหน่งเลย์เอาต์ในแต่ละส่วนของฟอร์ม |
+| [test_template_share.py](file:///d:/งาน/cods/tests/test_template_share.py) | การส่งออกและนำเข้าแพ็กเกจ `.cods` (`services/template_share_service.py`) การตรวจ Manifest และการจัดการข้อมูลซ้ำ |
+| [test_template_variables.py](file:///d:/งาน/cods/tests/test_template_variables.py) | ระบบตัวแปรแม่แบบ (`parse_variable_tag`, วันที่ไทย 9 รูปแบบ, `replace_in_nodes`), Typed Variable UI Widgets, และ `TemplateChipKeyFilter` |
+| [test_ui_regression.py](file:///d:/งาน/cods/tests/test_ui_regression.py) | UI Regression ครอบคลุม 4-Section Wizard, Inline Summary, Modal Dialogs, คีย์ลัด และความปลอดภัยของสถานะ UI |
 
 > **ข้อควรระวังในการรัน `test_excel_loading.py`**: เมธอด `test_immediate_associate_judge_autofill` เรียก `storage_service.save_or_update_pair()` ลงฐานข้อมูลที่ใช้งานจริงโดยตรงโดยไม่ได้ mock หรือ rollback หลังจบการทดสอบ

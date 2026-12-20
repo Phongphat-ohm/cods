@@ -2,7 +2,7 @@
 CODS Tutorial Spotlight Overlay
 Interactive spotlight tour and contextual onboarding widget for PySide6.
 Darkens background, cuts out a focused viewport around the target widget,
-and displays an informative popover card guiding the user through features.
+and displays a clean popover card guiding the user through features.
 """
 
 from typing import List, Optional, Callable, Union
@@ -10,13 +10,20 @@ from dataclasses import dataclass
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QCheckBox, QFrame, QSizePolicy
+    QCheckBox, QFrame
 )
 from PySide6.QtCore import Qt, QPoint, QRect, QRectF, Signal, QEvent
-from PySide6.QtGui import QPainter, QPainterPath, QColor, QPen, QFont
+from PySide6.QtGui import QPainter, QPainterPath, QColor, QPen
 
 from services import storage_service, icon_service
 from ui.components.judicial_card import JudicialAccentCard
+from ui.theme import (
+    COLOR_PRIMARY,
+    COLOR_BORDER_STANDARD,
+    COLOR_BORDER_SUBTLE,
+    COLOR_CARD_SURFACE,
+    COLOR_TEXT_SUBTLE,
+)
 
 
 @dataclass
@@ -41,7 +48,6 @@ class TutorialOverlay(QWidget):
         self.steps = steps
         self.current_step_idx = 0
 
-        # Full-window coverage
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -53,174 +59,83 @@ class TutorialOverlay(QWidget):
         self._init_ui()
         self.show_step(0)
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        # Ensure Esc / arrow keys work immediately without clicking the overlay first
+        self.setFocus(Qt.FocusReason.PopupFocusReason)
+
     def _init_ui(self):
-        # We don't use a standard layout for the overlay itself,
-        # the card is placed manually in response to target geometries.
         self.card = JudicialAccentCard(
-            stripe_color="#9333ea",  # Purple accent
-            border_color="#d8b4fe",
-            bg_color="#ffffff",
+            stripe_color=COLOR_PRIMARY,
+            border_color=COLOR_BORDER_STANDARD,
+            bg_color=COLOR_CARD_SURFACE,
             stripe_width=5,
-            radius=12,
-            parent=self
+            radius=10,
+            parent=self,
         )
-        self.card.setFixedWidth(420)
-        self.card.setStyleSheet("""
-            QFrame {
-                background-color: #ffffff;
-                border-radius: 12px;
-            }
-        """)
+        self.card.setMinimumWidth(340)
+        self.card.setMaximumWidth(420)
 
         card_layout = QVBoxLayout(self.card)
-        card_layout.setContentsMargins(22, 16, 20, 16)
+        card_layout.setContentsMargins(20, 16, 18, 16)
         card_layout.setSpacing(10)
 
-        # Header Row: Badge + Step counter + Close (X)
+        # Header Row: Step counter + Close (X)
         header_layout = QHBoxLayout()
         header_layout.setSpacing(8)
 
-        self.step_badge = QLabel("แนะนำการใช้งาน 1/1", self.card)
-        self.step_badge.setStyleSheet("""
-            QLabel {
-                background-color: #f3e8ff;
-                color: #7e22ce;
-                font-size: 11px;
-                font-weight: bold;
-                padding: 3px 10px;
-                border-radius: 10px;
-            }
-        """)
+        self.step_badge = QLabel("คำแนะนำ 1/1", self.card)
+        self.step_badge.setObjectName("docTypeBadge")
         header_layout.addWidget(self.step_badge)
         header_layout.addStretch()
 
         self.btn_close = QPushButton("", self.card)
-        self.btn_close.setIcon(icon_service.get_icon("x", color="#64748b", size=14))
+        self.btn_close.setIcon(icon_service.get_icon("x", color=COLOR_TEXT_SUBTLE, size=14))
         self.btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_close.setFixedSize(24, 24)
+        self.btn_close.setFixedSize(28, 28)
         self.btn_close.setToolTip("ปิดคำแนะนำ (Esc)")
-        self.btn_close.setStyleSheet("""
-            QPushButton {
-                background: transparent;
-                border: none;
-                color: #94a3b8;
-                font-size: 14px;
-                font-weight: bold;
-                border-radius: 12px;
-            }
-            QPushButton:hover {
-                background-color: #f1f5f9;
-                color: #475569;
-            }
-        """)
         self.btn_close.clicked.connect(self.skip_tour)
         header_layout.addWidget(self.btn_close)
         card_layout.addLayout(header_layout)
 
         # Title
         self.lbl_title = QLabel("หัวข้อแนะนำ", self.card)
-        self.lbl_title.setStyleSheet("""
-            QLabel {
-                font-size: 15px;
-                font-weight: bold;
-                color: #1e1b4b;
-            }
-        """)
+        self.lbl_title.setObjectName("cardSubTitle")
         self.lbl_title.setWordWrap(True)
         card_layout.addWidget(self.lbl_title)
 
         # Description
         self.lbl_desc = QLabel("คำอธิบายขั้นตอน...", self.card)
-        self.lbl_desc.setStyleSheet("""
-            QLabel {
-                font-size: 13px;
-                color: #475569;
-                line-height: 1.5;
-            }
-        """)
+        self.lbl_desc.setObjectName("cardDesc")
         self.lbl_desc.setWordWrap(True)
         card_layout.addWidget(self.lbl_desc)
 
         # Divider
         divider = QFrame(self.card)
         divider.setFrameShape(QFrame.Shape.HLine)
-        divider.setStyleSheet("background-color: #f1f5f9; max-height: 1px;")
+        divider.setStyleSheet(f"border: none; border-top: 1px solid {COLOR_BORDER_SUBTLE}; max-height: 1px;")
         card_layout.addWidget(divider)
 
-        # Bottom Row: Checkbox + Nav buttons
+        # Bottom Row: Checkbox (default unchecked so closing X doesn't permanently hide tour) + Nav buttons
         bottom_layout = QHBoxLayout()
-        bottom_layout.setContentsMargins(0, 4, 0, 0)
-        bottom_layout.setSpacing(10)
+        bottom_layout.setContentsMargins(0, 2, 0, 0)
+        bottom_layout.setSpacing(8)
 
         self.chk_dont_show = QCheckBox("ไม่ต้องแสดงอีก", self.card)
-        self.chk_dont_show.setChecked(True)
+        self.chk_dont_show.setChecked(False)
         self.chk_dont_show.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.chk_dont_show.setStyleSheet("""
-            QCheckBox {
-                font-size: 13px;
-                font-weight: 600;
-                color: #4c1d95;
-                background-color: #f5f3ff;
-                border: 1px solid #ddd6fe;
-                border-radius: 5px;
-                padding: 4px 10px;
-                spacing: 6px;
-            }
-            QCheckBox:hover {
-                background-color: #ede9fe;
-                border-color: #c4b5fd;
-            }
-            QCheckBox::indicator {
-                width: 16px;
-                height: 16px;
-            }
-        """)
         bottom_layout.addWidget(self.chk_dont_show)
         bottom_layout.addStretch()
 
         self.btn_back = QPushButton("ย้อนกลับ", self.card)
+        self.btn_back.setObjectName("secondaryButtonSmall")
         self.btn_back.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_back.setFixedHeight(30)
-        self.btn_back.setStyleSheet("""
-            QPushButton {
-                background-color: #f8fafc;
-                border: 1px solid #cbd5e1;
-                border-radius: 6px;
-                padding: 0 12px;
-                font-size: 12px;
-                color: #475569;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background-color: #f1f5f9;
-                border-color: #94a3b8;
-            }
-            QPushButton:disabled {
-                color: #cbd5e1;
-                border-color: #f1f5f9;
-                background-color: #f8fafc;
-            }
-        """)
         self.btn_back.clicked.connect(self.prev_step)
         bottom_layout.addWidget(self.btn_back)
 
         self.btn_next = QPushButton("ถัดไป", self.card)
+        self.btn_next.setObjectName("primaryButtonSmall")
         self.btn_next.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_next.setFixedHeight(30)
-        self.btn_next.setStyleSheet("""
-            QPushButton {
-                background-color: #7e22ce;
-                border: none;
-                border-radius: 6px;
-                padding: 0 16px;
-                font-size: 12px;
-                color: #ffffff;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background-color: #6b21a8;
-            }
-        """)
         self.btn_next.clicked.connect(self.next_step)
         bottom_layout.addWidget(self.btn_next)
 
@@ -254,46 +169,17 @@ class TutorialOverlay(QWidget):
         self.lbl_title.setText(step.title)
         self.lbl_desc.setText(step.description)
 
-        # Nav button states
         self.btn_back.setEnabled(idx > 0)
         if idx == total - 1:
             self.btn_next.setText("เข้าใจแล้ว")
-            self.btn_next.setStyleSheet("""
-                QPushButton {
-                    background-color: #16a34a;
-                    border: none;
-                    border-radius: 6px;
-                    padding: 0 16px;
-                    font-size: 12px;
-                    color: #ffffff;
-                    font-weight: bold;
-                }
-                QPushButton:hover {
-                    background-color: #15803d;
-                }
-            """)
         else:
-            self.btn_next.setText("ถัดไป →")
-            self.btn_next.setStyleSheet("""
-                QPushButton {
-                    background-color: #7e22ce;
-                    border: none;
-                    border-radius: 6px;
-                    padding: 0 16px;
-                    font-size: 12px;
-                    color: #ffffff;
-                    font-weight: bold;
-                }
-                QPushButton:hover {
-                    background-color: #6b21a8;
-                }
-            """)
+            self.btn_next.setText("ถัดไป")
 
         self.update_card_position()
         self.update()
 
     def update_card_position(self):
-        """Position the card smartly relative to the target spotlight cutout."""
+        """Position the card smartly relative to the target spotlight cutout without overlapping it."""
         if not self.parent():
             return
 
@@ -303,18 +189,18 @@ class TutorialOverlay(QWidget):
 
         overlay_w = self.width()
         overlay_h = self.height()
-        card_w = self.card.width()
+        card_w = min(420, max(320, overlay_w - 40))
+        self.card.setFixedWidth(card_w)
+        self.card.layout().activate()
         card_h = self.card.sizeHint().height()
         self.card.resize(card_w, card_h)
 
         if not target or not target.isVisible():
-            # Center card if no target or target hidden
             cx = max(20, (overlay_w - card_w) // 2)
             cy = max(20, (overlay_h - card_h) // 2)
             self.card.move(cx, cy)
             return
 
-        # Map target rect to overlay coordinates
         target_tl = target.mapToGlobal(QPoint(0, 0))
         overlay_tl = self.mapFromGlobal(target_tl)
         target_rect = QRect(overlay_tl, target.size())
@@ -322,31 +208,37 @@ class TutorialOverlay(QWidget):
         margin = 16
         pos_pref = step.preferred_position
 
-        # Available space around target
-        space_below = overlay_h - target_rect.bottom()
-        space_above = target_rect.top()
-        space_right = overlay_w - target_rect.right()
-        space_left = target_rect.left()
+        space_below = overlay_h - target_rect.bottom() - 20
+        space_above = target_rect.top() - 20
+        space_right = overlay_w - target_rect.right() - 20
+        space_left = target_rect.left() - 20
 
-        # Decide placement
-        if pos_pref == "bottom" or (pos_pref == "auto" and space_below >= card_h + margin):
-            # Place below
-            x = target_rect.center().x() - (card_w // 2)
-            y = target_rect.bottom() + margin
-        elif pos_pref == "top" or (pos_pref == "auto" and space_above >= card_h + margin):
-            # Place above
-            x = target_rect.center().x() - (card_w // 2)
-            y = target_rect.top() - card_h - margin
-        elif pos_pref == "right" or (pos_pref == "auto" and space_right >= card_w + margin):
-            # Place right
-            x = target_rect.right() + margin
-            y = target_rect.center().y() - (card_h // 2)
-        elif pos_pref == "left" or (pos_pref == "auto" and space_left >= card_w + margin):
-            # Place left
-            x = target_rect.left() - card_w - margin
-            y = target_rect.center().y() - (card_h // 2)
+        candidates = []
+        if pos_pref in ("bottom", "top", "right", "left"):
+            candidates.append(pos_pref)
+        for p in ("bottom", "top", "right", "left"):
+            if p not in candidates:
+                candidates.append(p)
+
+        chosen = None
+        for pos in candidates:
+            if pos == "bottom" and space_below >= card_h + margin:
+                chosen = ("bottom", target_rect.center().x() - card_w // 2, target_rect.bottom() + margin)
+                break
+            elif pos == "top" and space_above >= card_h + margin:
+                chosen = ("top", target_rect.center().x() - card_w // 2, target_rect.top() - card_h - margin)
+                break
+            elif pos == "right" and space_right >= card_w + margin:
+                chosen = ("right", target_rect.right() + margin, target_rect.center().y() - card_h // 2)
+                break
+            elif pos == "left" and space_left >= card_w + margin:
+                chosen = ("left", target_rect.left() - card_w - margin, target_rect.center().y() - card_h // 2)
+                break
+
+        if chosen is not None:
+            _, x, y = chosen
         else:
-            # Fallback to center of largest space
+            # Fallback to largest available side
             if space_below >= space_above:
                 x = target_rect.center().x() - (card_w // 2)
                 y = target_rect.bottom() + margin
@@ -354,7 +246,6 @@ class TutorialOverlay(QWidget):
                 x = target_rect.center().x() - (card_w // 2)
                 y = target_rect.top() - card_h - margin
 
-        # Clamp within overlay bounds
         x = max(20, min(x, overlay_w - card_w - 20))
         y = max(20, min(y, overlay_h - card_h - 20))
         self.card.move(x, y)
@@ -377,21 +268,18 @@ class TutorialOverlay(QWidget):
                 target_rect = QRect(overlay_tl, target.size())
 
         if target_rect and target_rect.isValid():
-            # Pad cutout by 6px
             pad = 6
             cutout_rect = target_rect.adjusted(-pad, -pad, pad, pad)
             cutout_path = QPainterPath()
             cutout_path.addRoundedRect(QRectF(cutout_rect), 8, 8)
             full_path = full_path.subtracted(cutout_path)
 
-        # Draw dark backdrop (slate-950 with 72% opacity)
-        painter.fillPath(full_path, QColor(15, 23, 42, 185))
+        painter.fillPath(full_path, QColor(15, 23, 42, 180))
 
-        # Draw glowing highlight border around spotlight cutout
         if target_rect and target_rect.isValid():
             pad = 6
             cutout_rect = target_rect.adjusted(-pad, -pad, pad, pad)
-            highlight_pen = QPen(QColor(192, 132, 252, 230), 2)
+            highlight_pen = QPen(QColor(147, 197, 253, 240), 2)
             highlight_pen.setStyle(Qt.PenStyle.DashLine)
             painter.setPen(highlight_pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -416,8 +304,8 @@ class TutorialOverlay(QWidget):
         self.close_and_cleanup()
 
     def complete_tour(self):
-        if self.chk_dont_show.isChecked():
-            storage_service.mark_tutorial_completed(self.tutorial_key, True)
+        # Completing the full tour marks it seen automatically (or when checked)
+        storage_service.mark_tutorial_completed(self.tutorial_key, True)
         self.tour_finished.emit(True)
         self.close_and_cleanup()
 
@@ -428,7 +316,6 @@ class TutorialOverlay(QWidget):
         self.deleteLater()
 
     def eventFilter(self, watched, event):
-        """Keep overlay sized to parent and update spotlight if parent resizes/moves."""
         if watched == self.parent():
             if event.type() in (QEvent.Type.Resize, QEvent.Type.Move):
                 self.setGeometry(self.parent().rect())
@@ -437,7 +324,6 @@ class TutorialOverlay(QWidget):
         return super().eventFilter(watched, event)
 
     def keyPressEvent(self, event):
-        """Support keyboard navigation inside tutorial."""
         key = event.key()
         if key == Qt.Key.Key_Escape:
             self.skip_tour()

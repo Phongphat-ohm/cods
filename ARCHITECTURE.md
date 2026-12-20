@@ -11,30 +11,34 @@
 ```
 jads-python/
 │
-├── main.py                     # Entry point หลัก (Instant Splash & Fast Bootstrap)
-├── constants.py                # ค่าคงที่และค่าคอนฟิกพื้นฐานของระบบ
+├── main.py                     # Entry point หลัก (Instant Splash, Single-Instance IPC & Fast Bootstrap)
+├── dev.py                      # Developer Auto-Reload Helper สำหรับรีสตาร์ตแอปอัตโนมัติเมื่อแก้โค้ด
+├── constants.py                # ค่าคงที่และค่าคอนฟิกพื้นฐานของระบบ (รวม System Report Presets)
+├── assets/                     # ไฟล์ Static Asset แบบ Offline (เช่น assets/icons/check-white.svg)
 │
 ├── ui/                         # ชั้นส่วนติดต่อผู้ใช้ (User Interface Layer)
 │   ├── main_window.py          # Window Controller ควบคุม Navigation และ Flow ทั้งหมด
 │   ├── theme.py                # ระบบธีม Imperial Amethyst, Fonts และ Stylesheet
 │   │
 │   ├── pages/                  # หน้าการทำงานหลัก (Wizard Pages)
+│   │   ├── base_form_page.py   # BaseFormPage: คลาสฐานร่วมสำหรับหน้าแบบฟอร์ม 4 ส่วน (Tab nav, Summary, Shortcuts)
 │   │   ├── menu_page.py        # [หน้า 0] เมนูหลักและ Dashboard
-│   │   ├── import_page.py      # [หน้า 1] อัปโหลดไฟล์ Excel (Drag & Drop)
+│   │   ├── import_page.py      # [หน้า 1] อัปโหลดไฟล์ Excel (Drag & Drop + Recent Files)
 │   │   ├── table_page.py       # [หน้า 2] ตารางเลือกคดีและตัวกรองค้นหา
-│   │   ├── doc_type_page.py    # [หน้า 3] เลือกประเภทเอกสาร (รายงานฯ / คำพิพากษาตามยอม)
-│   │   ├── form_page.py        # [หน้า 4] วิซาร์ดจัดทำรายงานกระบวนพิจารณา & คำพิพากษาตามยอม
-│   │   └── online_form_page.py # [หน้า 4 ออนไลน์] วิซาร์ดจัดทำรายงานกระบวนพิจารณาคดีออนไลน์
+│   │   ├── doc_type_page.py    # [หน้า 3] เลือกประเภทเอกสาร (แทนที่ DocTypeSelectDialog ที่ยกเลิกแล้ว)
+│   │   ├── form_page.py        # [หน้า 4] วิซาร์ด 4 ส่วนจัดทำรายงานกระบวนพิจารณา, คำพิพากษาตามยอม & รายงานเจ้าหน้าที่
+│   │   └── online_form_page.py # [หน้า 4 ออนไลน์] วิซาร์ด 4 ส่วนจัดทำรายงานกระบวนพิจารณาคดีออนไลน์
 │   │
 │   ├── components/             # คอมโพเนนต์ UI พื้นฐานและคอมโพเนนต์ย่อย
 │   │   │
-│   │   ├── form_sections/      # ★ [NEW] คอมโพเนนต์แยกส่วนของแบบฟอร์ม (Form Section Widgets)
-│   │   │   ├── case_info_section.py      # CaseInfoSectionWidget: ข้อมูลคดี, ศาล, วันเวลานัด, คู่ความ
-│   │   │   ├── bench_pairing_section.py  # BenchPairingWidget: องค์คณะผู้พิพากษา & การจับคู่คู่เวร
+│   │   ├── form_sections/      # คอมโพเนนต์แยกส่วนของแบบฟอร์ม (Form Section Widgets)
+│   │   │   ├── case_info_section.py        # CaseInfoSectionWidget: ข้อมูลคดี, ศาล, วันเวลานัด, คู่ความ
+│   │   │   ├── bench_pairing_section.py    # BenchPairingWidget: องค์คณะผู้พิพากษา & การจับคู่คู่เวร
 │   │   │   ├── compromise_details_section.py # CompromiseDetailsWidget: สัญญาตามยอม & คืนค่าขึ้นศาล
-│   │   │   ├── paragraphs_section.py     # ParagraphsSectionWidget: รายการย่อหน้า & ตัวจัดการการ์ด
-│   │   │   ├── dynamic_variables_panel.py# DynamicVariablesPanel: แผงกรอกตัวแปรไดนามิกจากแม่แบบ
-│   │   │   └── __init__.py               # รวม Export โมดูล Form Sections
+│   │   │   ├── paragraphs_section.py       # ParagraphsSectionWidget: รายการย่อหน้า & ตัวจัดการการ์ด
+│   │   │   ├── dynamic_variables_panel.py  # DynamicVariablesPanel: แผงกรอกตัวแปรไดนามิกจากแม่แบบ
+│   │   │   ├── inline_summary_section.py   # InlineDocumentSummaryWidget: แท็บที่ 4 สรุปตรวจสอบข้อมูลและสร้างเอกสาร
+│   │   │   └── __init__.py                 # รวม Export โมดูล Form Sections
 │   │   │
 │   │   ├── variable_inputs/    # คอมโพเนนต์ช่องกรอกข้อมูลตัวแปรตามชนิด (Typed Variable Inputs)
 │   │   │   ├── date_picker.py  # ThaiDatePickerWidget: ตัวเลือกวันที่ปฏิทินไทย
@@ -44,8 +48,11 @@ jads-python/
 │   │   │   ├── factory.py      # Factory สำหรับสร้าง Input Widget ตาม Tag ตัวแปร
 │   │   │   └── __init__.py
 │   │   │
+│   │   ├── base_signatories_manager.py   # BaseSignatoriesManager: คลาสฐานร่วมจัดการผู้มาศาล
 │   │   ├── signatories_manager.py        # SignatoriesManagerWidget: จัดการรายชื่อผู้มาศาล
 │   │   ├── online_signatories_manager.py # OnlineSignatoriesManagerWidget: จัดการผู้มาศาลออนไลน์
+│   │   ├── clickable_checkbox.py         # ClickableOnlineCheckBox: Checkbox ที่คลิกได้ทั้งแถบและรองรับ Focus ชัดเจน
+│   │   ├── summary_cards.py              # SummaryCards: การ์ดสรุปและป้ายสถานะตรวจสอบความครบถ้วนเอกสาร
 │   │   ├── paragraph_card.py             # ParagraphCard: การ์ดย่อหน้าข้อความกระบวนพิจารณา
 │   │   ├── autocomplete_input.py         # JudicialAutocompleteInput: ช่องพิมพ์พร้อมตัวเลือกอัตโนมัติ
 │   │   ├── sidebar.py                    # SidebarWidget: แถบนำทางด้านซ้าย
@@ -60,7 +67,10 @@ jads-python/
 │   │   └── __init__.py                   # PEP 562 Lazy Loading Architecture
 │   │
 │   └── dialogs/                # กล่องข้อความและการตั้งค่า (Modal Dialogs)
-│       ├── template_manager_dialog.py    # จัดการแม่แบบข้อความสำเร็จรูป
+│       ├── base_dialog.py                # BaseModalDialog: คลาสฐานร่วมสำหรับหน้าต่างโมดอล (Esc, Styling, Layout)
+│       ├── doc_summary_dialog.py         # DocumentSummaryDialog: หน้าต่างสรุปตรวจสอบก่อนสร้างเอกสาร (เมื่อกดคีย์ลัดจากแท็บ 1–3)
+│       ├── template_share_dialog.py      # TemplateShareDialog: ส่งออกและนำเข้าแพ็กเกจ .cods แบบ Offline
+│       ├── template_manager_dialog.py    # จัดการแม่แบบข้อความสำเร็จรูป (รวม System Report Presets)
 │       ├── template_select_dialog.py     # หน้าต่างเลือกแม่แบบข้อความ
 │       ├── template_recovery_dialog.py   # ตรวจสอบและกู้คืนแม่แบบ Word
 │       ├── bench_manager_dialog.py       # จัดการคู่เวรองค์คณะผู้พิพากษา
@@ -72,18 +82,31 @@ jads-python/
 │       └── __init__.py
 │
 ├── services/                   # ชั้นประมวลผลทางธุรกิจและข้อมูล (Business Logic & Services)
-│   ├── storage_service.py      # จัดการฐานข้อมูล SQLite (cods.db) และไฟล์สำรอง JSON
-│   ├── docx_service.py         # สร้างเอกสาร Word (.docx) และประมวลผล XML Template
+│   ├── startup_service.py      # ไปป์ไลน์เริ่มต้นระบบจริง (StartupReport & ขั้นตอนโหลดแบบวัดผลได้)
+│   ├── storage_service.py      # จัดการฐานข้อมูล SQLite (cods.db), System Presets และ Recent Files
+│   ├── docx_service.py         # สร้างเอกสาร Word (.docx) และประมวลผล XML Template / Report Preset Mutations
+│   ├── doc_summary_service.py  # ตรรกะตรวจสอบความครบถ้วนและสร้างสรุปข้อมูลเอกสารทั้ง 4 ประเภท
+│   ├── template_share_service.py # ส่งออก/นำเข้าแพ็กเกจ .cods และลงทะเบียน File Association บน Windows
 │   ├── excel_service.py        # นำเข้าไฟล์ Excel ตารางนัดความ และจัดรูปแบบข้อมูล
-│   ├── icon_service.py         # จัดการไอคอน SVG และ Pixmap Cache
+│   ├── icon_service.py         # จัดการไอคอน SVG (viewBox="-2 -2 28 28", 2x DPR) และ Pixmap Cache
 │   ├── template_variable_service.py # วิเคราะห์ Tag ตัวแปรและจัดรูปแบบวันที่ไทย
 │   ├── template_recovery_service.py # วิเคราะห์โครงสร้างแม่แบบ Word และกู้คืนไฟล์เสีย
-│   └── __init__.py
+│   └── __init__.py             # PEP 562 Lazy Loading สำหรับ Service Layer
 │
-└── tests/                      # ชุดทดสอบอัตโนมัติ (Automated Unit Tests)
-    ├── test_template_variables.py # ทดสอบระบบตัวแปรแม่แบบและการแปลงวันที่
-    └── test_form_sections.py      # ทดสอบคอมโพเนนต์ย่อยของแบบฟอร์ม (Form Sections)
+└── tests/                      # ชุดทดสอบอัตโนมัติ (Automated Unit Tests — 9 ไฟล์)
+    ├── test_excel_loading.py       # ทดสอบการโหลด Excel และการเติมชื่อองค์คณะอัตโนมัติ
+    ├── test_form_sections.py       # ทดสอบคอมโพเนนต์ย่อยของแบบฟอร์ม (Form Sections)
+    ├── test_officer_report.py      # ทดสอบเอกสารรายงานเจ้าหน้าที่ (แบบพิมพ์ ๒๓)
+    ├── test_report_presets.py      # ทดสอบ System Report Presets และ XML Mutations
+    ├── test_startup_loading.py     # ทดสอบไปป์ไลน์เริ่มต้นระบบ (startup_service)
+    ├── test_template_resolution.py # ทดสอบการเลือกไฟล์แม่แบบ Word และเลย์เอาต์ฟอร์ม
+    ├── test_template_share.py      # ทดสอบการส่งออกและนำเข้าแพ็กเกจ .cods
+    ├── test_template_variables.py  # ทดสอบระบบตัวแปรแม่แบบและการแปลงวันที่
+    └── test_ui_regression.py       # ทดสอบ UI Regression (ปุ่ม, แท็บ, โมดอล, คีย์ลัด)
 ```
+
+> [!NOTE]
+> `DocTypeSelectDialog` ถูกยกเลิก (Retired) และไม่ถูก Export อีกต่อไป โดยหน้าที่การเลือกประเภทเอกสารถูกย้ายไปรวมไว้ที่หน้า **Step 3 `DocTypePage`** (`ui/pages/doc_type_page.py`) อย่างสมบูรณ์
 
 ---
 
@@ -153,6 +176,14 @@ jads-python/
   - `scan_and_update(cards, doc_type, tpl_path)`: สแกนหาตัวแปรและแสดงหรือซ่อนแผงโดยอัตโนมัติ
   - `apply_dynamic_values_to_paragraph_cards(cards)`: แทนที่ค่าจริงลงในกล่องข้อความย่อหน้า
   - `get_dynamic_values() -> dict`: รวบรวมค่าตัวแปรเพื่อส่งให้ Word Engine
+
+### 2.6 `InlineDocumentSummaryWidget` & `SummaryCards` (`inline_summary_section.py`, `summary_cards.py`)
+- **หน้าที่**: แสดงหน้าสรุปตรวจสอบความครบถ้วนของข้อมูลเอกสารแบบ Inline ในแท็บที่ 4 ของแบบฟอร์ม (`BaseFormPage`) โดยเชื่อมกับ `services/doc_summary_service.py` เพื่อตรวจฟิลด์จำเป็นและคำเตือนก่อนกดสร้างไฟล์ Word พร้อมปุ่มกระโดดกลับไปแก้ไขส่วนที่ขาดได้ทันที
+
+### 2.7 คลาสฐานร่วม (`BaseFormPage`, `BaseModalDialog`, `BaseSignatoriesManager`)
+- **`BaseFormPage`** (`ui/pages/base_form_page.py`): รวมตรรกะร่วมของหน้าแบบฟอร์ม 4 ส่วน (`FormPage` และ `OnlineFormPage`) เช่น แถบนำทาง 4 แท็บ, การอัปเดต Inline Summary, และการตรวจสอบ `has_unsaved_content()`
+- **`BaseModalDialog`** (`ui/dialogs/base_dialog.py`): คลาสฐานมาตรฐานสำหรับ Modal Dialogs ทุกตัว (รองรับ `DocumentSummaryDialog`, `TemplateShareDialog` และกล่องตั้งค่าอื่น)
+- **`BaseSignatoriesManager`** (`ui/components/base_signatories_manager.py`): รวมตรรกะร่วมของการจัดการรายชื่อผู้มาศาลระหว่าง `SignatoriesManagerWidget` และ `OnlineSignatoriesManagerWidget`
 
 ---
 

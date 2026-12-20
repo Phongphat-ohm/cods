@@ -6,12 +6,25 @@ Provides standardized court case types, attendee roles, and judicial sorting wei
 APP_NAME = "CODS"
 APP_FULL_NAME = "CODS - Court Official Document System"
 APP_SUBTITLE = "ระบบจัดทำรายงานกระบวนพิจารณาและคำพิพากษาตามยอม"
-APP_VERSION = "1.4"
-APP_RELEASE_DATE = "18 ตุลาคม 2569"
+APP_VERSION = "2.0 Test version"
+APP_RELEASE_DATE = "20 ธันวาคม 2569"
 APP_ORGANIZATION = "Court of Justice (ศาลยุติธรรม)"
 APP_OFFLINE_COMPLIANCE = "100% Offline & Air-Gapped Certified"
 
 APP_CHANGELOG = [
+    {
+        "version": "2.0 Test version",
+        "date": "20 ธันวาคม 2569",
+        "highlights": [
+            "เพิ่มรองรับรายงานเจ้าหน้าที่ (Form 23 / OfficerReportFormPage) พร้อมแถบสลับประเภทเอกสารด่วน (DocTypeQuickSwitchBar) ในหัวหน้าฟอร์ม Step 4",
+            "ขยายหน้าฟอร์มเป็นวิซาร์ด 4 ส่วน พร้อมหน้าสรุปข้อมูลแบบ Inline (InlineDocumentSummaryWidget) และข้าม Modal ยืนยันซ้ำเมื่อกดสร้างจากแท็บสรุป",
+            "เพิ่มระบบส่งออก/นำเข้าแพ็กเกจแชร์แม่แบบ (.cods) แบบ Offline พร้อมลงทะเบียน File Association และเปิดไฟล์ผ่าน IPC",
+            "เพิ่ม System Report Presets 3 ชุดมาตรฐานระบบที่ป้องกันการลบ และกลไก Word XML Mutation สำหรับรายงานกระบวนพิจารณา",
+            "ปรับสถาปัตยกรรม Startup Pipeline ใหม่ (StartupRunner + startup_service) ตรวจสอบ/กู้คืนฐานข้อมูล SQLite ก่อนสร้าง Schema และกู้คืนแม่แบบ Word ที่หายไปอัตโนมัติ",
+            "ปรับปรุงคอนทราสต์ Scrollbar ตามเกณฑ์ WCAG 2.1 AA, ยุบรวมคลาสฐาน (BaseFormPage, BaseModalDialog, BaseSignatoriesManager) และแยกบริการสรุปเอกสาร (doc_summary_service)",
+            "ปรับชุดทดสอบอัตโนมัติให้แยกสภาพแวดล้อม DB/Registry และผ่านการตรวจสอบทั้งหมด 78/78 เทสต์ (Test version)"
+        ]
+    },
     {
         "version": "1.4",
         "date": "18 ตุลาคม 2569",
@@ -164,5 +177,55 @@ COMMON_OWNER_POSITIONS = [
     "เจ้าพนักงานศาลยุติธรรมชำนาญการ",
     "เจ้าพนักงานคดี",
 ]
+
+# Protected system paragraph presets for Step 4 Onsite & Online Proceedings Reports.
+# These templates are always present in SQLite (cannot be deleted, but users can edit their content).
+SYSTEM_REPORT_PRESETS = [
+    {
+        "id": "sys_reduce_attorney_fee",
+        "key": "reduce_attorney_fee",
+        "title": "ลดค่าทนาย",
+        "category": "แม่แบบระบบ",
+        "content": (
+            "จำเลยแถลงเพิ่มเติมว่า ในส่วนค่าทนายความนั้นสูงเกินไป ขอให้ศาลพิจารณาปรับลดค่าทนายความให้ "
+            "สอบโจทก์แล้วแถลงว่า ขอให้อยู่ในดุลพินิจของศาล จึงกำหนดค่าทนายความให้จำนวน {{จำนวนเงิน:number}} บาท "
+            "โดยคู่ความได้ลงลายมือชื่อแก้ไขสัญญาประนีประนอมยอมความแล้ว"
+        ),
+        "default_vars": {"จำนวนเงิน": "3,000"},
+        "placement_badge": "แทรกหลังย่อหน้าตกลงกันได้",
+    },
+    {
+        "id": "sys_reduce_attorney_and_cost",
+        "key": "reduce_attorney_and_cost",
+        "title": "ลดค่าทนายและค่าใช้จ่ายในการดำเนินคดี",
+        "category": "แม่แบบระบบ",
+        "content": (
+            "จำเลยแถลงเพิ่มเติมว่า ในส่วนค่าใช้จ่ายในการดำเนินคดีและค่าทนายความนั้นสูงเกินไป "
+            "ขอให้ศาลพิจารณาปรับลดค่าใช้จ่ายในการดำเนินคดีและค่าทนายความให้ "
+            "สอบโจทก์แล้วแถลงว่า ขอให้อยู่ในดุลพินิจของศาล "
+            "จึงกำหนดค่าใช้จ่ายในการดำเนินคดีและค่าทนายความให้รวม {{จำนวนเงิน:number}} บาท "
+            "โดยคู่ความได้ลงลายมือชื่อแก้ไขสัญญาประนีประนอมยอมความแล้ว"
+        ),
+        "default_vars": {"จำนวนเงิน": "3,000"},
+        "placement_badge": "แทรกหลังย่อหน้าตกลงกันได้",
+    },
+    {
+        "id": "sys_compromise_before_hearing",
+        "key": "compromise_before_hearing",
+        "title": "ทำยอมก่อนวันนัด",
+        "category": "แม่แบบระบบ",
+        "content": (
+            "วันนี้ {{attendees_summary}} พร้อมกับยื่นคำร้องขอให้ศาลออกนั่งพิจารณาก่อนวันนัด "
+            "เพื่อพิจารณาสัญญาประนีประนอมยอมความ ศาลเรียกคู่ความเข้าห้องพิจารณา"
+        ),
+        "default_vars": {},
+        "closing_text": "ยกเลิกวันนัดเดิม./ อ่านแล้ว",
+        "placement_badge": "แทนที่ย่อหน้าแรกและย่อหน้าสุดท้าย",
+    },
+]
+
+SYSTEM_TEMPLATE_IDS = {p["id"] for p in SYSTEM_REPORT_PRESETS}
+SYSTEM_PRESET_BY_ID = {p["id"]: p for p in SYSTEM_REPORT_PRESETS}
+SYSTEM_PRESET_BY_KEY = {p["key"]: p for p in SYSTEM_REPORT_PRESETS}
 
 

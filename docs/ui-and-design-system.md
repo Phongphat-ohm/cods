@@ -1,6 +1,6 @@
 # ระบบ UI, หน้าจอ, คอมโพเนนต์ และ Design System
 
-เอกสารนี้ครอบคลุมแนวทางการออกแบบ (Design System), โครงสร้าง QSS, รายละเอียดหน้าจอทั้ง 6 หน้า, คอมโพเนนต์ย่อยทั้งหมด และหน้าต่างโมดอลทั้ง 12 ตัว
+เอกสารนี้ครอบคลุมแนวทางการออกแบบ (Design System), โครงสร้าง QSS, รายละเอียดหน้าจอทั้ง 6 หน้า, คอมโพเนนต์ย่อยทั้งหมด และหน้าต่างโมดอลทั้งหมดใน `ui/dialogs/`
 
 ---
 
@@ -16,22 +16,25 @@ CODS ใช้ชุดการออกแบบ **Imperial Amethyst & Judicia
 | | `COLOR_PRIMARY_HOVER` | `#5b21b6` | สถานะ Hover ของปุ่มหลัก |
 | | `COLOR_PRIMARY_PRESSED` | `#3b0764` | สถานะกดค้าง |
 | | `COLOR_SURFACE_TINT` | `#f5f3ff` | พื้นหลังแท็บ/รายการที่เลือก, Drop Zone (11.5:1 AAA กับ Primary) |
-| | `COLOR_FOCUS_RING` | `#7c3aed` | ขอบ Keyboard Focus Ring หนา 2px รอบคอนโทรลทุกตัว |
+| | `COLOR_FOCUS_RING` | `#2563eb` | ขอบ Keyboard Focus Ring สี Royal Blue หนา 2px บนพื้นสว่าง (5.1:1 WCAG 2.1 AA) |
+| | `COLOR_FOCUS_ON_DARK` | `#93c5fd` | ขอบ Keyboard Focus Ring สี Sky Blue หนา 2px บนปุ่มเข้ม `#4c1d95` (9.4:1) |
 | **Neutral Slate** | `COLOR_TEXT_MAIN` | `#0f172a` | ข้อความหลัก (16.1:1 AAA) |
 | | `COLOR_TEXT_MUTED` | `#334155` | ข้อความรอง/คำอธิบาย (9.6:1 AAA) |
 | | `COLOR_TEXT_DISABLED` | `#94a3b8` | ข้อความปิดใช้งาน |
 | | `COLOR_BORDER_STANDARD` | `#cbd5e1` | เส้นขอบมาตรฐาน |
+| | `COLOR_SCROLLBAR_HANDLE` | `#64748b` | ตัวจับ Scrollbar (กว้าง 12px, radius 6px, contrast 3.8:1 บน `#f1f5f9`, hover `#334155`) |
 | | `COLOR_SLATE_MUTED` | `#f8fafc` | พื้นหลัง Sidebar, แถวสลับตาราง |
-| **Semantic** | Success | `#15803d` / `#dcfce7` | แจ้งเตือนสำเร็จ, สถานะ Air-Gapped |
-| | Danger | `#b91c1c` / `#fee2e2` | ข้อผิดพลาด, ปุ่มลบ |
-| | Warning | `#92400e` / `#fef3c7` | คำเตือนแม่แบบ, ช่องข้อมูลที่ควรตรวจ |
-| | Info | `#0369a1` / `#e0f2fe` | แถบคำแนะนำ, แท็กออนไลน์ |
+| **Semantic** | Success | `#15803d` / `#f0fdf4` (`#bbf7d0`) | แจ้งเตือนสำเร็จ, สถานะ Air-Gapped (`COLOR_SUCCESS_BG`) |
+| | Danger | `#b91c1c` / `#fef2f2` (`#fecaca`) | ข้อผิดพลาด, ปุ่มลบ (`COLOR_DANGER_BG`, `COLOR_DANGER_BORDER`) |
+| | Warning | `#b45309` / `#fffbeb` (`#fde68a`) | คำเตือนแม่แบบ, ช่องข้อมูลที่ควรตรวจ (`COLOR_WARNING`, `COLOR_WARNING_BG`) |
+| | Info | `#0369a1` / `#f0f9ff` (`#bae6fd`) | แถบคำแนะนำ, แท็กออนไลน์ (`COLOR_INFO_BG`) |
 
 ### 1.2 ฟอนต์และสเกลการแสดงผล
-- **ฟอนต์หลัก**: ชุดฟอนต์ **Kanit** (18 ไฟล์ TTF ใน `fonts/`) โหลดแบบ **Regular-First Priority** (`Kanit-Regular.ttf` ก่อนน้ำหนักอื่น) เพื่อป้องกันไม่ให้ Qt ผูกน้ำหนักเริ่มต้นไปที่ Black (900)
-- **Fallback Chain**: `["Kanit", "Sarabun", "Segoe UI", "Tahoma", "sans-serif"]`
-- **Corner Radius Scale**: `4px` (badges/tags), `6px` (buttons/inputs/sidebar), `8px` (cards/frames), `12px` (upload zone/doc-type cards)
-- **Global QSS**: รวมศูนย์ใน `get_application_stylesheet()` (~990 บรรทัด) ครอบคลุม Sidebar, Cards, Form Containers, Inputs, Tables, Button Hierarchy, Slim Scrollbars (10px), Autocomplete Popup, Shortcut Bar, MessageBox และ High-Contrast `QCalendarWidget`
+- **ฟอนต์หลัก**: โหลดฟอนต์ **Kanit** เฉพาะ **5 น้ำหนักหลัก** (`Kanit-Regular.ttf`, `Kanit-Medium.ttf`, `Kanit-SemiBold.ttf`, `Kanit-Bold.ttf`, `Kanit-Italic.ttf`) แบบ **Regular-First Priority** เพื่อเปิดโปรแกรมเร็วขึ้นและป้องกันไม่ให้ Qt ผูกน้ำหนักเริ่มต้นไปที่ Black (900)
+- **Fallback Chain**: `["Kanit", "Sarabun", "Segoe UI", "Tahoma"]`
+- **Typography Scale**: `QWidget` base `14px`, `#primaryButton` `14.5px`, `#primaryButtonLarge` `15.5px`, `#primaryButtonSmall` `13.5px`
+- **Corner Radius Scale**: `4px` (badges/tags), `6px` (buttons/inputs/sidebar/scrollbars), `8px` (cards/frames), `12px` (upload zone/doc-type cards)
+- **Global QSS**: รวมศูนย์ใน `get_application_stylesheet()` ครอบคลุม Sidebar, Cards, Form Containers, Inputs, Tables, Button Hierarchy, Scrollbars (`12px` width/height, `6px` radius), Checkboxes (ใช้ `assets/icons/check-white.svg` แบบ Offline), Autocomplete Popup, Shortcut Bar, MessageBox และ High-Contrast `QCalendarWidget`
 
 ---
 
@@ -40,11 +43,11 @@ CODS ใช้ชุดการออกแบบ **Imperial Amethyst & Judicia
 | หน้าจอ | ไฟล์ / คลาส | Step | รายละเอียดและจุดเด่น |
 | :--- | :--- | :---: | :--- |
 | **หน้าหลัก** | `menu_page.py` (`MenuPage`) | 0 | การ์ดหลักเข้าสู่ระบบสร้างเอกสาร + ตาราง 2 คอลัมน์เข้าถึง 5 ศูนย์ตั้งค่า (คลัง Template, คู่องค์คณะ, บทบาทผู้มาศาล, ตั้งค่าศาลเริ่มต้นแบบแสดงค่าจริง Real-time, เกี่ยวกับระบบ) |
-| **นำเข้า Excel** | `import_page.py` (`ImportPage`) | 1 | พื้นที่ลากวางไฟล์ `DragDropUploadFrame` (`.xlsx`/`.xls`) พร้อมเอฟเฟกต์ไฮไลต์ `[dragOver="true"]` และปุ่ม Browse (`Ctrl+O`) |
+| **นำเข้า Excel** | `import_page.py` (`ImportPage`) | 1 | พื้นที่ลากวางไฟล์ `DragDropUploadFrame` (`.xlsx`/`.xls`) พร้อมเอฟเฟกต์ไฮไลต์ `[dragOver="true"]`, ปุ่ม Browse (`Ctrl+O`) และรายการ **Recent Files** (ไฟล์ Excel ที่เปิดล่าสุดพร้อมปุ่มเปิดซ้ำ/ลบออกจากประวัติ) |
 | **ตารางเลือกคดี** | `table_page.py` (`TablePage`) | 2 | แสดงรายการคดีทั้งหมดจาก Excel, ค้นหาทุกคอลัมน์แบบ Real-time (`Ctrl+F`), เก็บ original row index ใน `UserRole`, มี Empty State Overlay พร้อมปุ่มล้างคำค้นหา และดับเบิลคลิกเพื่อไปต่อ |
-| **เลือกประเภทเอกสาร** | `doc_type_page.py` (`DocTypePage`) | 3 | แบนเนอร์สรุปคดีที่เลือก + การ์ดเลือกเอกสาร 2 ใบ (`รายงานกระบวนพิจารณา` พร้อม Checkbox `ออนไลน์ (ผ่านจอภาพ)` และ `คำพิพากษาตามยอม`) รองรับการเลือกด้วยลูกศรและ `Enter` |
-| **ฟอร์มมาตรฐาน / ตามยอม** | `form_page.py` (`FormPage`) | 4 | ฟอร์ม 3 ส่วนแบบ Dual-Mode (`QStackedWidget` 5 หน้าย่อย):<br>• **โหมด Report**: Sec 1 (ข้อมูลคดี + องค์คณะ) → Sec 2 (ผู้มาศาล) → Sec 3 (ย่อหน้า + ส่งออก Word)<br>• **โหมด Compromise**: Sec 1 (ข้อมูลคดี + องค์คณะ) → Sec 2 (รายละเอียดตามยอม + คืนค่าขึ้นศาล) → Sec 3 (สรุปข้อมูล + ส่งออก Word)<br>• ตรวจสอบสุขภาพแม่แบบก่อนสร้างไฟล์ และเปิดโฟลเดอร์ไฟล์ปลายทางใน Explorer ได้ทันที |
-| **ฟอร์มรายงานออนไลน์** | `online_form_page.py` (`OnlineFormPage`) | 4 | ฟอร์ม 3 ส่วนเฉพาะรายงานกระบวนพิจารณาออนไลน์ ใช้ `OnlineSignatoriesManagerWidget` ใน Sec 2 สำหรับเลือกแพลตฟอร์มประชุมจอภาพและกำหนดสถานะออนไลน์รายบุคคล ใช้แม่แบบ `รายงานกระบวนพิจารณาออนใลน์.docx` |
+| **เลือกประเภทเอกสาร** | `doc_type_page.py` (`DocTypePage`) | 3 | แบนเนอร์สรุปคดีที่เลือก + การ์ดเลือกเอกสาร (`รายงานกระบวนพิจารณา` พร้อม Checkbox `ออนไลน์ (ผ่านจอภาพ)`, `คำพิพากษาตามยอม` และ `รายงานเจ้าหน้าที่`) รองรับการเลือกด้วยลูกศรและ `Enter` (แทนที่ `DocTypeSelectDialog` ที่ยกเลิกแล้ว) |
+| **ฟอร์มมาตรฐาน / ตามยอม / รายงานเจ้าหน้าที่** | `form_page.py` (`FormPage` สืบทอดจาก `BaseFormPage`) | 4 | **วิซาร์ด 4 ส่วน (4-Section Wizard)** พร้อมแท็บที่ 4 **Inline Summary** (`InlineDocumentSummaryWidget`) สำหรับตรวจสอบความครบถ้วนและกดสร้างไฟล์ Word ทันที (หากผู้ใช้กดคีย์ลัด `Ctrl+S`/`F5` จากแท็บ 1–3 จะแสดง `DocumentSummaryDialog` แบบ Modal ก่อนสร้าง) รองรับ System Report Presets และตรวจสุขภาพแม่แบบก่อนสร้างไฟล์ |
+| **ฟอร์มรายงานออนไลน์** | `online_form_page.py` (`OnlineFormPage` สืบทอดจาก `BaseFormPage`) | 4 | **วิซาร์ด 4 ส่วน** เฉพาะรายงานกระบวนพิจารณาออนไลน์ ใช้ `OnlineSignatoriesManagerWidget` ในแท็บ 2 และมีแท็บ 4 Inline Summary เช่นเดียวกัน (ใช้แม่แบบ `รายงานกระบวนพิจารณาออนใลน์.docx`) |
 
 ---
 
@@ -62,10 +65,10 @@ CODS ใช้ชุดการออกแบบ **Imperial Amethyst & Judicia
   - `VariableChipComponent`: แถวกรอกค่าตัวแปรใน `ParagraphCard` ที่สร้างอินพุตตามชนิดข้อมูลผ่าน Factory พร้อมปุ่มแทนที่ในข้อความทันที
 - **`TutorialOverlay`** (`tutorial_overlay.py`): หน้ากากสอนการใช้งานแบบ Spotlight เจาะช่องไฮไลต์รอบ Widget เป้าหมาย (เส้นประ `#c084fc`) จัดวางการ์ดคำอธิบายอัตโนมัติไม่ให้ตกขอบ และบันทึกสถานะ `"ไม่ต้องแสดงอีก"` ลง SQLite
 - **`JudicialAutocompleteInput`** (`autocomplete_input.py`): ช่องกรอกคำแนะนำแบบ Offline ที่เปิด Dropdown ทันทีเมื่อโฟกัส/คลิก กรองคำแบบ real-time รองรับ `Up`/`Down`/`Enter`/`Tab`/`Esc` และสลับทิศเปิดขึ้นบนเมื่อใกล้ขอบจอล่าง
-- **`SidebarWidget`** (`sidebar.py`): แถบเมนูซ้ายกว้าง 280px แสดงโลโก้ ป้ายชื่อศาลเริ่มต้น เมนูนำทาง สถานะ Air-Gapped และป้ายเวอร์ชัน
-- **คอมโพเนนต์สนับสนุนอื่น**: `DraggableListWidget`, `JudicialAccentCard`, `ShortcutTipBar`, `CODSSplashScreen`
+- **`SidebarWidget`** (`sidebar.py`): แถบเมนูซ้ายปรับขนาดยืดหยุ่นกว้าง **232–268px** (`minimumWidth=232`, `maximumWidth=268`) แสดงโลโก้ ป้ายชื่อศาลเริ่มต้น เมนูนำทาง สถานะ Air-Gapped และป้ายเวอร์ชัน
+- **คอมโพเนนต์สนับสนุนอื่น**: `BaseSignatoriesManager`, `ClickableOnlineCheckBox`, `SummaryCards`, `DraggableListWidget`, `JudicialAccentCard`, `ShortcutTipBar`, `CODSSplashScreen`
 
-### 3.2 Form Sections (`ui/components/form_sections/`) — v1.4 Modular Architecture
+### 3.2 Form Sections (`ui/components/form_sections/`) — Modular Architecture
 
 | คลาส | ไฟล์ | หน้าที่หลัก |
 | :--- | :--- | :--- |
@@ -74,6 +77,7 @@ CODS ใช้ชุดการออกแบบ **Imperial Amethyst & Judicia
 | `CompromiseDetailsWidget` | `compromise_details_section.py` | รายละเอียดคำพิพากษาตามยอม (เรื่อง/ข้อหา, วันทำสัญญาพร้อมปุ่มเติมจากวันนัด/วันนี้, เงินคืนค่าขึ้นศาลพร้อมจัดรูปคอมม่าและสลับเลขไทย/อารบิก) และสร้าง `summary_card` |
 | `ParagraphsSectionWidget` | `paragraphs_section.py` | บริหารรายการ `ParagraphCard` ทั้งหมด (เพิ่ม, ลบ, เลื่อนขึ้น/ลง, ลากสลับลำดับ, ซิงค์ค่าตัวแปรข้ามการ์ด) |
 | `DynamicVariablesPanel` | `dynamic_variables_panel.py` | สแกนรวบรวมตัวแปรจากทุกย่อหน้าและไฟล์ `.docx` (หักตัวแปรระบบออก) เพื่อซิงค์ค่าแบบสองทางกับ `ParagraphCard` และส่งค่าตอนสร้างไฟล์ Word |
+| `InlineDocumentSummaryWidget` | `inline_summary_section.py` | แท็บที่ 4 ของแบบฟอร์ม แสดงสรุปข้อมูลเอกสารและผลการตรวจสอบความครบถ้วนจาก `doc_summary_service` พร้อมปุ่มกระโดดกลับไปแก้ไขส่วนที่ขาดและปุ่มสร้างไฟล์ Word |
 
 ### 3.3 Typed Variable Inputs (`ui/components/variable_inputs/`)
 สร้างผ่าน Factory `create_typed_variable_input(var_def, initial_value)` โดยทุกคลาสมีอินเทอร์เฟซกลางเหมือนกัน (`text()`, `get_value()`, `set_value()`, `textChanged`, `returnPressed`):
@@ -85,19 +89,23 @@ CODS ใช้ชุดการออกแบบ **Imperial Amethyst & Judicia
 
 ---
 
-## 4. หน้าต่างโมดอลทั้ง 12 ตัว (`ui/dialogs/`)
+## 4. หน้าต่างโมดอล (`ui/dialogs/`)
+
+ทุกหน้าต่างโมดอลสืบทอดจากคลาสฐาน **`BaseModalDialog`** (`ui/dialogs/base_dialog.py`) เพื่อควบคุมมาตรฐาน Layout, ปุ่มปิด/Esc และธีมกลางให้สอดคล้องกัน (หมายเหตุ: `DocTypeSelectDialog` ถูกยกเลิกและแทนที่ด้วยหน้า Step 3 `DocTypePage` แล้ว)
 
 | # | คลาส (`ไฟล์`) | จุดที่เรียกใช้ | ความสามารถหลัก |
 | :---: | :--- | :--- | :--- |
+| 0 | `BaseModalDialog` (`base_dialog.py`) | คลาสฐานของ Dialogs | จัดการโครงสร้างหัวข้อ, ขอบเขต Layout, สไตล์ธีม และพฤติกรรมปุ่ม Esc มาตรฐานร่วมกัน |
 | 1 | `AboutDialog` (`about_dialog.py`) | Sidebar / `F12` / `Ctrl+I` | 3 แท็บ: ภาพรวม + ปุ่มเปิดโฟลเดอร์ DB/Templates ใน Explorer, Changelog, และข้อมูลเทคนิคเครื่อง |
 | 2 | `BenchManagerDialog` (`bench_manager_dialog.py`) | Sidebar / `BenchPairingWidget` / `Ctrl+B` | จัดการ CRUD คู่องค์คณะผู้พิพากษา (เพิ่ม/แก้ไข/ลบหลายแถว/ล้างทั้งหมด) |
 | 3 | `CourtSettingsDialog` (`court_settings_dialog.py`) | Sidebar / `MenuPage` | ตั้งค่าชื่อศาลเริ่มต้น (มี 5 ปุ่มลัด) และแพลตฟอร์มออนไลน์เริ่มต้น + ทางลัดเปิดหน้ากู้คืนแม่แบบ |
-| 4 | `DocTypeSelectDialog` (`doc_type_select_dialog.py`) | Re-exported ใน `dialogs.py` | โมดอลเลือกประเภทเอกสารแบบ Standalone (ปัจจุบันถูกแทนที่ด้วยหน้า Step 3 `DocTypePage`) |
+| 4 | `DocumentSummaryDialog` (`doc_summary_dialog.py`) | `BaseFormPage` (`Ctrl+S` / `F5` จากแท็บ 1–3) | แสดงสรุปตรวจสอบความครบถ้วนก่อนสร้างเอกสาร Word แบบ Modal เฉพาะกรณีสั่งสร้างจากแท็บ 1–3 ผ่านคีย์ลัด (ส่วนแท็บ 4 ใช้ `InlineDocumentSummaryWidget` แทน) |
 | 5 | `SaveTemplateModal` (`save_template_modal.py`) | `ParagraphCard` | บันทึกข้อความย่อหน้าเป็น Template ส่วนตัวพร้อมตรวจไวยากรณ์ตัวแปรก่อนบันทึก |
 | 6 | `ShortcutsGuideDialog` (`shortcuts_guide_dialog.py`) | `ShortcutTipBar` / `F1` | คู่มือสรุปคีย์ลัดทั้งหมดแบ่งตามหมวดหมู่การใช้งาน |
 | 7 | `SignatoryRoleManagerDialog` (`signatory_role_manager_dialog.py`) | Sidebar / `SignatoriesManagerWidget` | จัดการ CRUD และจัดลำดับปุ่มลัดบทบาทผู้มาศาลใน SQLite (`preset_roles`) |
-| 8 | `TemplateManagerDialog` (`template_manager_dialog.py`) | Sidebar / `TemplateSelectDialog` / `Ctrl+T` | IDE จัดการคลัง Template ย่อหน้าแบบ 2 ฝั่ง: ลากเรียงลำดับ, ปุ่มแทรกตัวแปร 5 ชนิด, แถบตรวจตัวแปร Real-time, กู้คืน 7 Template มาตรฐาน |
-| 9 | `TemplateRecoveryDialog` (`template_recovery_dialog.py`) | `FormPage` / `OnlineFormPage` / `CourtSettingsDialog` / `TemplateManagerDialog` | ตรวจสุขภาพแม่แบบ Word ทั้ง 3 ไฟล์แบบไฟจราจร แสดงรายงาน HTML ละเอียด และกู้คืนรายไฟล์หรือทั้งหมดพร้อมสำรองไฟล์เดิม |
+| 8 | `TemplateManagerDialog` (`template_manager_dialog.py`) | Sidebar / `TemplateSelectDialog` / `Ctrl+T` | IDE จัดการคลัง Template ย่อหน้าแบบ 2 ฝั่ง: ลากเรียงลำดับ, ปุ่มแทรกตัวแปร 5 ชนิด, แถบตรวจตัวแปร Real-time, จัดการ System Report Presets และกู้คืนค่าเริ่มต้น |
+| 9 | `TemplateRecoveryDialog` (`template_recovery_dialog.py`) | `FormPage` / `OnlineFormPage` / `CourtSettingsDialog` / `TemplateManagerDialog` | ตรวจสุขภาพแม่แบบ Word ทั้งหมดแบบไฟจราจร แสดงรายงาน HTML ละเอียด และกู้คืนรายไฟล์หรือทั้งหมดพร้อมสำรองไฟล์เดิม |
 | 10 | `TemplateSelectDialog` (`template_select_dialog.py`) | `ParagraphCard` / `FormPage` / `OnlineFormPage` | เลือก Template ย่อหน้ามาแทรก พร้อมค้นหา กรองหมวดหมู่ แสดงพรีวิว Chip HTML และสรุปตัวแปรที่พบ |
-| 11 | `VariableDefineDialog` (`variable_define_dialog.py`) | `template_chip_menu` (`ParagraphCard`, `TemplateManagerDialog`) | ตัวช่วยสร้างแท็กตัวแปรกำหนดเอง (ตั้งชื่อ, เลือกชนิด 5 แบบ, ตั้งค่ารูปแบบวันที่/ตัวเลือก, พรีวิวแท็กสด) |
-| 12 | `WelcomeWizardDialog` (`welcome_wizard_dialog.py`) | `MainWindow` (เปิดครั้งแรก / เมนู Tutorial) | Wizard 4 หน้าสำหรับแนะนำระบบ Air-Gapped, ขั้นตอนการทำงาน, และตั้งค่าชื่อศาลเริ่มต้น + เปิด/ปิด Spotlight Tutorial |
+| 11 | `TemplateShareDialog` (`template_share_dialog.py`) | `TemplateManagerDialog` / ดับเบิลคลิกไฟล์ `.cods` | ส่งออกและนำเข้าแพ็กเกจ `.cods` แบบ Offline (เลือกหมวดข้อมูล, พรีวิวรายการก่อนนำเข้า, จัดการรายการซ้ำ) |
+| 12 | `VariableDefineDialog` (`variable_define_dialog.py`) | `template_chip_menu` (`ParagraphCard`, `TemplateManagerDialog`) | ตัวช่วยสร้างแท็กตัวแปรกำหนดเอง (ตั้งชื่อ, เลือกชนิด 5 แบบ, ตั้งค่ารูปแบบวันที่/ตัวเลือก, พรีวิวแท็กสด) |
+| 13 | `WelcomeWizardDialog` (`welcome_wizard_dialog.py`) | `MainWindow` (เปิดครั้งแรก / เมนู Tutorial) | Wizard 4 หน้าสำหรับแนะนำระบบ Air-Gapped, ขั้นตอนการทำงาน, และตั้งค่าชื่อศาลเริ่มต้น + เปิด/ปิด Spotlight Tutorial |

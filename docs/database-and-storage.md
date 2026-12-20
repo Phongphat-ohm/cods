@@ -158,8 +158,9 @@ erDiagram
 | :--- | :--- |
 | **Path & Lifecycle** | `get_app_dir`, `get_bundle_dir`, `resolve_data_dir`, `get_templates_dir`, `get_default_templates_dir`, `get_fonts_dir`, `get_logo_path`, `ensure_data_dir`, `init_db`, `check_and_recover_db`, `get_db_connection`, `get_db` |
 | **Paragraph Templates** | `load_templates`, `save_templates`, `reorder_templates`, `add_template`, `update_template`, `delete_template` |
+| **System Report Presets** | `ensure_system_report_presets` (สร้าง/ซิงค์ 3 ชุดมาตรฐานระบบที่ลบไม่ได้ลง SQLite), `is_system_template`, `get_system_preset_content`, `restore_system_preset_defaults` (คืนข้อความเริ่มต้นของชุดมาตรฐานระบบ) |
 | **Bench Pairs** | `normalize_judge_name`, `is_name_match`, `load_bench_pairs`, `save_bench_pairs`, `clear_all_bench_pairs`, `find_paired_judge`, `save_or_update_pair`, `delete_bench_pair` |
 | **Signatory Preset Roles** | `load_preset_roles`, `add_preset_role`, `update_preset_role`, `delete_preset_role`, `clear_all_preset_roles`, `reorder_preset_roles` |
 | **App & Court Config** | `load_app_config`, `save_app_config`, `get_default_court_name`, `set_default_court_name`, `get_default_online_platform`, `set_default_online_platform`, `get_online_platforms` |
 | **Onboarding / Tutorials** | `is_tutorial_completed`, `mark_tutorial_completed`, `reset_all_tutorials` |
-| **Recent Files (MRU)** | `add_recent_file`, `get_recent_files`, `clear_recent_files` |
+| **Recent Files (MRU)** | `add_recent_file`, `get_recent_files`, `remove_recent_file` (ลบรายการเดียวออกจากประวัติ), `clear_recent_files` |

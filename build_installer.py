@@ -171,7 +171,8 @@ def main():
         return ret_inno.returncode
 
     from constants import APP_VERSION
-    out_file = root_dir / "dist_installer" / f"CODS_Setup_v{APP_VERSION}.exe"
+    safe_version = APP_VERSION.replace(" ", "_")
+    out_file = root_dir / "dist_installer" / f"CODS_Setup_v{safe_version}.exe"
     print()
     print("=" * 70)
     print("   [สำเร็จ 100%] สร้างตัวติดตั้ง CODS จากไฟล์ปัจจุบันเรียบร้อยแล้ว!")

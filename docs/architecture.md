@@ -58,7 +58,7 @@ flowchart TD
 
 ## 2. ลำดับการเริ่มต้นระบบ (`main.py` Startup Lifecycle)
 
-`main.py` ถูกออกแบบให้เปิดหน้าจอโหลด (`CODSSplashScreen`) ได้ภายใน **< 150ms** ด้วยเทคนิค Lazy Import และแบ่งการโหลดงานหนักเป็น 5 ระยะผ่าน `QTimer.singleShot`
+`main.py` ถูกออกแบบให้เปิดหน้าจอโหลด (`CODSSplashScreen`) ได้ภายใน **< 150ms** ด้วยเทคนิค Lazy Import และรันขั้นตอนการเตรียมระบบจริงที่วัดผลได้ผ่าน **`StartupRunner`** ร่วมกับ **`services/startup_service.py`** (เก็บผลลัพธ์ลง `StartupReport` โดยไม่มี Fake Timer)
 
 ```mermaid
 sequenceDiagram
@@ -66,33 +66,36 @@ sequenceDiagram
     participant Main as main.py
     participant Lock as SingleApplicationManager
     participant Splash as CODSSplashScreen
-    participant Init as AppInitializer
+    participant Runner as StartupRunner
+    participant Svc as startup_service.py
     participant Win as CODSMainWindow
 
-    OS->>Main: เริ่มรันโปรแกรม
+    OS->>Main: เริ่มรันโปรแกรม (อาจมีอาร์กิวเมนต์ไฟล์ .cods)
     Main->>OS: SetCurrentProcessExplicitAppUserModelID("coj.cods.desktop.app")
     Main->>Main: ตั้งค่า QT_LOGGING_RULES, Global Exception Hook & Qt Message Handler
     Main->>Lock: ตรวจสอบ QLocalSocket("coj.cods.single_instance")
     alt เปิดซ้อนอยู่แล้ว
         Lock-->>Main: is_running() == True
-        Main->>OS: แสดง QMessageBox แจ้งเตือนแล้ว sys.exit(0)
+        Lock->>Lock: ส่งข้อความ IPC ("OPEN:<file>\n" หรือ "RAISE\n") ไปยังอินสแตนซ์เดิม
+        Main->>OS: อินสแตนซ์เดิมยกหน้าต่างขึ้นหน้าสุด (และเปิด .cods ถ้ามี) แล้ว sys.exit(0)
     else ยังไม่ได้เปิด
         Lock->>Lock: QLocalServer.listen("coj.cods.single_instance")
         Main->>Splash: แสดงหน้าจอโหลดทันที (repaint + processEvents)
-        Main->>Init: QTimer.singleShot(20ms, start)
-        Init->>Splash: 15% กำลังเริ่มต้นระบบ CODS...
-        Init->>Init: Step 1 (35%): โหลดฟอนต์ Kanit (ui.theme)
-        Init->>Init: Step 2 (60%): init_db() & check_and_recover_db()
-        Init->>Init: Step 3 (80%): Lazy-import CODSMainWindow
-        Init->>Win: Step 4 (95%): สร้างอินสแตนซ์ CODSMainWindow()
-        Init->>Splash: Step 5 (100%): เสร็จสิ้น -> finish(window)
-        Init->>Win: showMaximized()
+        Main->>Runner: QTimer.singleShot -> เริ่มรัน StartupRunner
+        Runner->>Svc: Step 1: step_load_fonts_and_theme() (โหลดฟอนต์ Kanit, QSS, โลโก้, .cods assoc)
+        Runner->>Svc: Step 2: step_init_database() (check_and_recover_db() -> init_db())
+        Runner->>Svc: Step 3: step_preload_library_data() (โหลดข้อมูลคลัง Template, คู่เวร, บทบาท, Recent Files)
+        Runner->>Svc: Step 4: step_verify_word_templates() (ตรวจสุขภาพและกู้คืนแม่แบบ Word อัตโนมัติ)
+        Runner->>Svc: Step 5: step_load_document_engines() (โหลด Document Engines & Lazy-import CODSMainWindow)
+        Runner->>Win: สร้างอินสแตนซ์ CODSMainWindow() และส่ง StartupReport
+        Runner->>Splash: เสร็จสิ้น -> finish(window)
+        Runner->>Win: showMaximized() (และเปิดไฟล์ .cods หากส่งผ่าน CLI)
         Win->>Win: QTimer(250ms): check_first_run_tutorial()
     end
 ```
 
 ### กลไกความปลอดภัยและเสถียรภาพใน `main.py`
-1. **Single-Instance Guard (`SingleApplicationManager`)**: ใช้ `QLocalSocket` เชื่อมต่อไปยังชื่อ `"coj.cods.single_instance"` (timeout 300ms) เพื่อป้องกันการเปิดโปรแกรมซ้อนหลายหน้าต่างจนเกิดการชนกันของไฟล์ หากไม่พบจะลบ stale socket และเปิด `QLocalServer` รอรับแทน
+1. **Single-Instance Guard & IPC (`SingleApplicationManager`)**: ใช้ `QLocalSocket` เชื่อมต่อไปยังชื่อ `"coj.cods.single_instance"` หากพบว่ามีอินสแตนซ์กำลังทำงานอยู่แล้ว จะส่งคำสั่งผ่าน IPC (`RAISE\n` เพื่อดึงหน้าต่างเดิมขึ้นมาแสดง หรือ `OPEN:<file>\n` เพื่อส่งไฟล์แพ็กเกจ `.cods` ให้หน้าต่างเดิมเปิดนำเข้าทันที) แทนการแสดง `QMessageBox` ปิดกั้น หากไม่พบจะลบ stale socket และเปิด `QLocalServer` รอรับคำสั่งแทน
 2. **Global Crash Handler (`setup_global_exception_handler`)**: ดักจับ Exception ที่ไม่ได้ถูกจัดการทั้งหมดผ่าน `sys.excepthook` (ยกเว้น `KeyboardInterrupt`) แล้วบันทึก Traceback พร้อมเวลา ISO ลงไฟล์ `<DATA_DIR>/crash.log` (UTF-8) และแจ้งเตือนผู้ใช้ผ่าน `QMessageBox.critical`
 3. **Qt Message Filter (`setup_qt_message_handler`)**: กรองข้อความ Warning ของ DirectWrite บน Windows (`GetDesignGlyphMetrics`, `recalcAdvances`, `QWindowsFontEngineDirectWrite`, `setPointSize`) ไม่ให้รบกวน console ขณะที่ยังส่งต่อ Critical/Fatal ไปยัง `sys.stderr`
 4. **High DPI Support**: ตั้งค่า `Qt.HighDpiScaleFactorRoundingPolicy.PassThrough` เพื่อให้แสดงผลคมชัดบนจอ 125%–200% scaling
@@ -126,8 +129,8 @@ sequenceDiagram
 | `1` | `page_import` | `ImportPage` | `1` | นำเข้าไฟล์ตารางนัด Excel (`.xlsx`/`.xls`) |
 | `2` | `page_table` | `TablePage` | `2` | ตารางแสดงรายการคดีและค้นหากรองข้อมูล |
 | `3` | `page_doc_type` | `DocTypePage` | `3` | เลือกประเภทเอกสาร (รายงานปกติ / ออนไลน์ / ตามยอม) |
-| `4` | `page_form` | `FormPage` | `4` (`is_online_report=False`) | ฟอร์ม 3 ส่วนสำหรับรายงานปกติและคำพิพากษาตามยอม |
-| `5` | `page_online_form` | `OnlineFormPage` | `4` (`is_online_report=True`) | ฟอร์ม 3 ส่วนเฉพาะรายงานกระบวนพิจารณาออนไลน์ |
+| `4` | `page_form` | `FormPage` | `4` (`is_online_report=False`) | ฟอร์ม 4 ส่วนสำหรับรายงานปกติ, คำพิพากษาตามยอม และรายงานเจ้าหน้าที่ |
+| `5` | `page_online_form` | `OnlineFormPage` | `4` (`is_online_report=True`) | ฟอร์ม 4 ส่วนเฉพาะรายงานกระบวนพิจารณาออนไลน์ |
 
 ### 4.2 สถานะแอปพลิเคชันที่เก็บใน `CODSMainWindow`
 - `current_step` (`0`–`4`) — ขั้นตอนปัจจุบันของ Wizard
@@ -153,7 +156,7 @@ flowchart LR
 ```
 
 ### 4.4 เงื่อนไขป้องกันการเปลี่ยนหน้า (Navigation Guards)
-- **Unsaved Content Guard**: เมื่อออกจาก Step 4 กลับไปขั้นตอนก่อนหน้า หรือเมื่อปิดโปรแกรม (`closeEvent`) จะตรวจสอบ `page_form.has_unsaved_content()` และถามยืนยันก่อนทิ้งข้อมูล
+- **Unsaved Content Guard**: เมื่อออกจาก Step 4 กลับไปขั้นตอนก่อนหน้า หรือเมื่อปิดโปรแกรม (`closeEvent`) จะตรวจสอบ `has_unsaved_content()` ของหน้าแบบฟอร์มที่ใช้งานอยู่ (ทั้ง `FormPage` และ `OnlineFormPage`) และถามยืนยันก่อนทิ้งข้อมูล
 - **Prerequisite Guards**:
   - ไป Step 2 ต้องมีข้อมูล `excel_rows` แล้ว มิฉะนั้นแจ้งเตือนและส่งกลับ Step 1
   - ไป Step 3 และ 4 ต้องมีทั้งข้อมูล Excel และ `selected_row_data` มิฉะนั้นส่งกลับ Step 1 หรือ Step 2
@@ -172,26 +175,22 @@ flowchart LR
 | `Ctrl + H` | ทุกหน้าจอ | กลับหน้าหลัก (Step 0) |
 | `Ctrl + O` | ทุกหน้าจอ | กระโดดไป Step 1 และเปิด File Dialog เลือกไฟล์ Excel ทันที |
 | `Ctrl + F` | เมื่อโหลด Excel แล้ว | กระโดดไป Step 2 และโฟกัสช่องค้นหา (`filter_input`) |
-| `Ctrl + S` หรือ `F5` | Step 3 หรือ Step 4 | สั่งสร้างไฟล์ Word (`.docx`) ทันที |
+| `Ctrl + S` หรือ `F5` | Step 4 เท่านั้น (`FormPage` / `OnlineFormPage`) | สั่งสร้างไฟล์ Word (`.docx`) ทันที (หากกดจากแท็บ 1–3 จะเปิดหน้าต่างสรุปตรวจสอบก่อนสร้าง) |
 | `Ctrl + T` | ทุกหน้าจอ | เปิดคลัง Template ย่อหน้าส่วนตัว (`TemplateManagerDialog`) |
 | `Ctrl + B` | ทุกหน้าจอ | เปิดหน้าต่างจัดการคู่องค์คณะ (`BenchManagerDialog`) |
 | `Ctrl + 1` / `2` / `3` / `4` | ทุกหน้าจอ | กระโดดไปยัง Step 1–4 โดยตรง (ผ่าน Navigation Guard) |
-| `PageDown` | ทุกหน้าจอ | เดินหน้าขั้นตอนถัดไป (`0→1→2→3→4`) และใน Step 4 จะเลื่อน Section `0→1→2→สร้างไฟล์ Word` |
-| `PageUp` | ทุกหน้าจอ | ถอยกลับขั้นตอนก่อนหน้า และใน Step 4 จะถอย Section `2→1→0→Step 3` |
-| `←`/`↑` และ `→`/`↓` | Step 3 (`DocTypePage`) | สลับเลือกการ์ด `"report"` และ `"compromise"` |
+| `Alt + Right` / `Ctrl + Tab` | Step 4 (`FormPage` / `OnlineFormPage`) | สลับไปยังแท็บถัดไปในแบบฟอร์ม 4 ส่วน |
+| `Alt + Left` / `Ctrl + Shift + Tab` | Step 4 (`FormPage` / `OnlineFormPage`) | สลับกลับไปยังแท็บก่อนหน้าในแบบฟอร์ม 4 ส่วน |
+| `←`/`↑` และ `→`/`↓` | Step 3 (`DocTypePage`) | สลับเลือกการ์ดประเภทเอกสาร |
 | `Enter` | Step 3 (`DocTypePage`) | ยืนยันประเภทเอกสารที่เลือกเพื่อเข้าสู่ Step 4 |
 
 ---
 
 ## 6. ข้อสังเกตเชิงเทคนิคที่พบจากการสำรวจเชิงลึก (Technical Findings)
 
-จากการตรวจสอบโค้ดทุกไฟล์อย่างละเอียด พบจุดที่ควรทราบและควรพิจารณาปรับปรุงในอนาคตดังนี้:
+จากการตรวจสอบโค้ดทุกไฟล์อย่างละเอียด จุดที่ควรทราบสำหรับการบำรุงรักษามีดังนี้:
 
-1. **Missing Import ใน `services/docx_service.py`**:
-   - ในบรรทัดที่ 323, 522 และ 646 ของ [services/docx_service.py](file:///d:/งาน/cods/services/docx_service.py) มีการเรียก `storage_service.get_default_court_name()` เป็นค่าสำรองเมื่อ `data.get('court_name')` ว่างเปล่า แต่ไม่ได้ `import storage_service` ไว้ในไฟล์ ทำให้จะเกิด `NameError` หากเรียกฟังก์ชันสร้างไฟล์โดยไม่ส่ง `court_name` เข้ามา
-2. **Unsaved Content Check ของ `OnlineFormPage`**:
-   - `CODSMainWindow.go_to_step()` และ `closeEvent()` ตรวจสอบ `self.page_form.has_unsaved_content()` แต่ยังไม่ได้ตรวจสอบ `self.page_online_form.has_unsaved_content()` เมื่อผู้ใช้อยู่ในโหมดรายงานออนไลน์
-3. **การสะกดชื่อไฟล์แม่แบบออนไลน์**:
+1. **การสะกดชื่อไฟล์แม่แบบออนไลน์**:
    - ไฟล์แม่แบบต้นฉบับใน `templates/` และ `default_templates/` ใช้ชื่อว่า `รายงานกระบวนพิจารณาออนใลน์.docx` (สะกดด้วยสระใอ `ใลน์`) ซึ่งโค้ดใน `OnlineFormPage` และ `template_recovery_service.py` รองรับทั้งสองแบบ (`ออนใลน์` และ `ออนไลน์`) เพื่อความปลอดภัย
-4. **การซิงค์เลขเวอร์ชันระหว่างโค้ดกับ Installer**:
-   - `constants.py` กำหนด `APP_VERSION = "1.4"` (ถูกอ่านโดย `build_installer.py`) แต่ `installer_inno.iss` ฮาร์ดโค้ด `#define MyAppVersion "1.4"` และ `OutputBaseFilename=CODS_Setup_v1.4` แยกไว้ ดังนั้นเมื่ออัปเกรดเวอร์ชันต้องแก้ทั้ง 2 ไฟล์ให้ตรงกัน
+2. **การซิงค์เลขเวอร์ชันระหว่างโค้ดกับ Installer**:
+   - `constants.py` กำหนด `APP_VERSION` (ถูกอ่านโดย `build_installer.py`) แต่ `installer_inno.iss` ฮาร์ดโค้ด `#define MyAppVersion` และ `OutputBaseFilename` แยกไว้ ดังนั้นเมื่ออัปเกรดเวอร์ชันต้องแก้ทั้ง 2 ไฟล์ให้ตรงกัน

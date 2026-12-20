@@ -24,13 +24,38 @@ class DraggableListWidget(QListWidget):
         super().dropEvent(event)
         self.order_changed.emit()
 
+    def _move_current_row(self, delta: int):
+        row = self.currentRow()
+        target = row + delta
+        if row < 0 or target < 0 or target >= self.count():
+            return
+        # Only reorder plain text items here (custom widget rows are handled by parent)
+        if self.itemWidget(self.item(row)) is not None:
+            return
+        item = self.takeItem(row)
+        self.insertItem(target, item)
+        self.setCurrentRow(target)
+        self.order_changed.emit()
+
     def keyPressEvent(self, event):
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_F2):
-            self.edit_requested.emit()
+        mods = event.modifiers()
+        key = event.key()
+        if (mods & Qt.KeyboardModifier.AltModifier) and key == Qt.Key.Key_Up:
+            self._move_current_row(-1)
             event.accept()
             return
-        elif event.key() == Qt.Key.Key_Delete:
-            self.delete_requested.emit()
+        elif (mods & Qt.KeyboardModifier.AltModifier) and key == Qt.Key.Key_Down:
+            self._move_current_row(1)
+            event.accept()
+            return
+        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_F2):
+            if self.currentRow() >= 0:
+                self.edit_requested.emit()
+            event.accept()
+            return
+        elif key == Qt.Key.Key_Delete:
+            if self.currentRow() >= 0:
+                self.delete_requested.emit()
             event.accept()
             return
         super().keyPressEvent(event)

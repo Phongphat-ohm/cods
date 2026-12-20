@@ -15,7 +15,7 @@ from datetime import datetime
 from contextlib import contextmanager
 from typing import List, Dict, Any, Optional, Generator
 
-from constants import PRESET_ROLES
+from constants import PRESET_ROLES, SYSTEM_REPORT_PRESETS, SYSTEM_TEMPLATE_IDS, SYSTEM_PRESET_BY_ID
 
 
 def get_app_dir() -> str:
@@ -453,14 +453,83 @@ def init_db(force: bool = False):
             cursor.execute("INSERT OR REPLACE INTO schema_migrations (name) VALUES ('preset_roles_seeded')")
             conn.commit()
 
+        # E. Ensure protected system report presets exist (never overwrites user edits)
+        _seed_system_report_presets(cursor)
+        conn.commit()
+
     _DB_INITIALIZED = True
 
 
-# Automatically initialize schema on module import
-init_db()
+# Note: init_db() is intentionally NOT called eagerly on module import so the
+# startup Splash Screen can appear instantaneously and report real DB initialization.
+# Every CRUD function below calls init_db() lazily if needed.
 
 
 # ================= Paragraph Templates Management =================
+
+def _seed_system_report_presets(cursor: sqlite3.Cursor) -> None:
+    """Insert any missing protected system report presets without overwriting user edits."""
+    for idx, preset in enumerate(SYSTEM_REPORT_PRESETS):
+        cursor.execute("""
+            INSERT OR IGNORE INTO paragraph_templates (id, title, category, content, sort_order)
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            preset["id"],
+            preset["title"],
+            preset.get("category", "แม่แบบระบบ"),
+            preset["content"],
+            -100 + idx,
+        ))
+
+
+def ensure_system_report_presets() -> None:
+    """Ensure all protected system report preset templates exist without overwriting user edits."""
+    with get_db() as conn:
+        _seed_system_report_presets(conn.cursor())
+
+
+def is_system_template(tpl_id: str) -> bool:
+    """Return True if tpl_id belongs to a protected system preset template."""
+    return str(tpl_id) in SYSTEM_TEMPLATE_IDS
+
+
+def get_system_preset_content(preset_id: str) -> str:
+    """Fetch the latest content for a system preset (reflects user edits in Template Manager)."""
+    init_db()
+    ensure_system_report_presets()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT content FROM paragraph_templates WHERE id = ?", (preset_id,))
+        row = cursor.fetchone()
+        if row and row["content"] is not None:
+            return str(row["content"])
+    preset = SYSTEM_PRESET_BY_ID.get(preset_id)
+    return str(preset["content"]) if preset else ""
+
+
+def restore_system_preset_defaults() -> bool:
+    """Restore all protected system report presets back to their built-in default texts."""
+    init_db()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        for idx, preset in enumerate(SYSTEM_REPORT_PRESETS):
+            cursor.execute("""
+                INSERT INTO paragraph_templates (id, title, category, content, sort_order, updated_at)
+                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(id) DO UPDATE SET
+                    title = excluded.title,
+                    category = excluded.category,
+                    content = excluded.content,
+                    updated_at = CURRENT_TIMESTAMP
+            """, (
+                preset["id"],
+                preset["title"],
+                preset.get("category", "แม่แบบระบบ"),
+                preset["content"],
+                -100 + idx,
+            ))
+    return True
+
 
 def load_templates() -> List[Dict[str, Any]]:
     """Load paragraph templates from SQLite ordered by sort order."""
@@ -469,7 +538,16 @@ def load_templates() -> List[Dict[str, Any]]:
         cursor = conn.cursor()
         cursor.execute("SELECT id, title, category, content FROM paragraph_templates ORDER BY sort_order ASC, rowid ASC")
         rows = cursor.fetchall()
-        return [{"id": r["id"], "title": r["title"], "category": r["category"], "content": r["content"]} for r in rows]
+        return [
+            {
+                "id": r["id"],
+                "title": r["title"],
+                "category": r["category"],
+                "content": r["content"],
+                "is_system": r["id"] in SYSTEM_TEMPLATE_IDS,
+            }
+            for r in rows
+        ]
 
 
 def save_templates(templates: List[Dict[str, Any]]) -> bool:
@@ -499,11 +577,11 @@ def save_templates(templates: List[Dict[str, Any]]) -> bool:
                     updated_at = CURRENT_TIMESTAMP
             """, (t_id, title, category, content, idx))
 
-        if incoming_ids:
-            placeholders = ",".join("?" * len(incoming_ids))
-            cursor.execute(f"DELETE FROM paragraph_templates WHERE id NOT IN ({placeholders})", incoming_ids)
-        elif len(templates) == 0:
-            cursor.execute("DELETE FROM paragraph_templates")
+        protected_ids = list(SYSTEM_TEMPLATE_IDS)
+        keep_ids = list(dict.fromkeys(incoming_ids + protected_ids))
+        if keep_ids:
+            placeholders = ",".join("?" * len(keep_ids))
+            cursor.execute(f"DELETE FROM paragraph_templates WHERE id NOT IN ({placeholders})", keep_ids)
         return True
 
 
@@ -556,7 +634,9 @@ def update_template(tpl_id: str, title: str, content: str, category: str = "ท�
 
 
 def delete_template(tpl_id: str) -> bool:
-    """Delete a template by ID from SQLite."""
+    """Delete a template by ID from SQLite. Protected system presets cannot be deleted."""
+    if is_system_template(tpl_id):
+        return False
     init_db()
     with get_db() as conn:
         cursor = conn.cursor()
@@ -1090,6 +1170,21 @@ def get_recent_files() -> List[Dict[str, Any]]:
                     "last_opened": r["last_opened"]
                 })
         return valid
+
+
+def remove_recent_file(file_path: str) -> bool:
+    """Remove a single entry from recent files history."""
+    if not file_path:
+        return False
+    init_db()
+    norm_path = os.path.abspath(file_path)
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "DELETE FROM recent_files WHERE file_path = ? OR file_path = ?",
+            (file_path, norm_path),
+        )
+        return cursor.rowcount > 0
 
 
 def clear_recent_files() -> bool:

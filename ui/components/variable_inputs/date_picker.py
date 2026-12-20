@@ -1,17 +1,17 @@
 """
 Thai Date Picker Component
-Interactive date selector with Buddhist Era calendar, quick delta presets (+7, +14, +30 days),
-and dynamic format conversion (full, short, numeric, official court format).
+Interactive date selector with true Buddhist Era (พ.ศ.) navigation,
+quick delta presets (+7, +14, +30 days), live preview, and dynamic format conversion.
 """
 
 from typing import Optional
 from PySide6.QtWidgets import (
     QWidget, QHBoxLayout, QVBoxLayout, QLabel, QLineEdit,
     QPushButton, QComboBox, QCalendarWidget, QDialog, QMenu,
-    QToolButton, QSpinBox
+    QSpinBox, QFrame
 )
-from PySide6.QtCore import Qt, Signal, QDate, QPoint, QLocale, QTimer, QRect
-from PySide6.QtGui import QPainter, QColor, QPen, QFont
+from PySide6.QtCore import Qt, Signal, QDate, QPoint, QLocale, QRect
+from PySide6.QtGui import QPainter, QColor, QPen, QFont, QGuiApplication
 from services.icon_service import get_icon
 from services.template_variable_service import (
     DATE_FORMAT_STYLES,
@@ -19,39 +19,36 @@ from services.template_variable_service import (
     parse_date_to_dmy,
     normalize_date_format_style,
 )
+from ui.theme import (
+    COLOR_PRIMARY,
+    COLOR_SURFACE_TINT,
+    COLOR_TEXT_MAIN,
+    COLOR_TEXT_DISABLED,
+    COLOR_CARD_SURFACE,
+    COLOR_BORDER_STANDARD,
+)
 
-
-_THAI_TO_ARABIC_DIGITS = str.maketrans("๐๑๒๓๔๕๖๗๘๙", "0123456789")
+THAI_MONTH_NAMES = [
+    "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน",
+    "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม",
+    "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม",
+]
 
 
 class _ArabicCalendarWidget(QCalendarWidget):
     """
-    QCalendarWidget that preserves Thai month/weekday labels while strictly rendering
-    Arabic numerals (0-9) for all day cells, year button, and year spinbox on any OS locale.
+    QCalendarWidget that preserves Thai weekday labels while strictly rendering
+    Arabic numerals (0-9) for all day cells and clean Judicial Slate & Amethyst styling.
+    Navigation bar is hidden so the popup provides a true Buddhist Era (พ.ศ.) header.
     """
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setLocale(QLocale(QLocale.Language.Thai, QLocale.Country.Thailand))
-        self._arabic_locale = QLocale.c()
-
-        year_spin = self.findChild(QSpinBox, "qt_calendar_yearedit")
-        if year_spin is not None:
-            year_spin.setLocale(self._arabic_locale)
-
-        self.currentPageChanged.connect(lambda _y, _m: QTimer.singleShot(0, self._force_arabic_year_button))
-        QTimer.singleShot(0, self._force_arabic_year_button)
-
-    def _force_arabic_year_button(self):
-        year_btn = self.findChild(QToolButton, "qt_calendar_yearbutton")
-        if year_btn is not None:
-            txt = year_btn.text() or ""
-            arabic_txt = txt.translate(_THAI_TO_ARABIC_DIGITS)
-            if arabic_txt != txt:
-                year_btn.setText(arabic_txt)
-        year_spin = self.findChild(QSpinBox, "qt_calendar_yearedit")
-        if year_spin is not None:
-            year_spin.setLocale(self._arabic_locale)
+        self.setNavigationBarVisible(False)
+        self.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
+        self.setHorizontalHeaderFormat(QCalendarWidget.HorizontalHeaderFormat.ShortDayNames)
+        self.setGridVisible(False)
 
     def paintCell(self, painter: QPainter, rect: QRect, date: QDate):
         painter.save()
@@ -61,34 +58,32 @@ class _ArabicCalendarWidget(QCalendarWidget):
         is_today = (date == QDate.currentDate())
         is_current_month = (date.month() == self.monthShown() and date.year() == self.yearShown())
 
-        # Cell background
-        painter.fillRect(rect, QColor("#ffffff"))
+        painter.fillRect(rect, QColor(COLOR_CARD_SURFACE))
         inner = rect.adjusted(3, 2, -3, -2)
 
         font = QFont(self.font())
-        font.setPointSize(10)
+        font.setPixelSize(13)
 
         if is_selected:
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor("#7c3aed"))
+            painter.setBrush(QColor(COLOR_PRIMARY))
             painter.drawRoundedRect(inner, 6, 6)
             font.setBold(True)
-            painter.setPen(QColor("#ffffff"))
+            painter.setPen(QColor(COLOR_CARD_SURFACE))
         elif is_today:
-            painter.setPen(QPen(QColor("#7c3aed"), 1.5))
-            painter.setBrush(QColor("#f5f3ff"))
+            painter.setPen(QPen(QColor(COLOR_PRIMARY), 1.5))
+            painter.setBrush(QColor(COLOR_SURFACE_TINT))
             painter.drawRoundedRect(inner, 6, 6)
             font.setBold(True)
-            painter.setPen(QColor("#4c1d95"))
+            painter.setPen(QColor(COLOR_PRIMARY))
         elif is_current_month:
             font.setBold(False)
-            painter.setPen(QColor("#0f172a"))
+            painter.setPen(QColor(COLOR_TEXT_MAIN))
         else:
             font.setBold(False)
-            painter.setPen(QColor("#94a3b8"))
+            painter.setPen(QColor(COLOR_TEXT_DISABLED))
 
         painter.setFont(font)
-        # Strictly render Arabic day number (1-31)
         painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(date.day()))
         painter.restore()
 
@@ -97,9 +92,9 @@ class ThaiDatePickerWidget(QWidget):
     """
     Dedicated Thai Date Picker Widget with:
     - Text field showing formatted date
-    - Calendar popup button with Buddhist Era year & Thai months
-    - Quick shortcut buttons: 'วันนี้', '+7 วัน', '+14 วัน', '+30 วัน'
-    - Date format dropdown allowing instant on-the-fly reformatting
+    - True Buddhist Era (พ.ศ.) calendar popup with live formatted preview
+    - Quick shortcut menu: 'วันนี้', '+7 วัน', '+14 วัน', '+30 วัน', etc.
+    - Compact date format dropdown allowing instant on-the-fly reformatting
     """
 
     textChanged = Signal(str)
@@ -118,78 +113,35 @@ class ThaiDatePickerWidget(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
 
-        # 1. Main Text Input for formatted date
+        # 1. Main Text Input
         self.txt_date = QLineEdit()
         self.txt_date.setObjectName("formInput")
         self.txt_date.setPlaceholderText("เลือกหรือพิมพ์วันที่...")
-        self.txt_date.setStyleSheet("""
-            QLineEdit {
-                font-size: 13.5px;
-                padding: 6px 10px;
-                border: 1.5px solid #cbd5e1;
-                border-radius: 6px;
-                background: #ffffff;
-                color: #0f172a;
-            }
-            QLineEdit:focus {
-                border: 1.5px solid #7c3aed;
-                background: #faf5ff;
-            }
-        """)
         self.txt_date.textChanged.connect(self._on_text_edited)
         self.txt_date.returnPressed.connect(self.returnPressed.emit)
         layout.addWidget(self.txt_date, 1)
 
         # 2. Calendar Popup Button
         self.btn_cal = QPushButton()
-        self.btn_cal.setIcon(get_icon("calendar", color="#581c87", size=15))
-        self.btn_cal.setToolTip("เปิดปฏิทินเลือกวันนัด (พ.ศ.)")
-        self.btn_cal.setStyleSheet("""
-            QPushButton {
-                background-color: #f5f3ff;
-                border: 1.5px solid #d8b4fe;
-                border-radius: 6px;
-                padding: 6px 10px;
-            }
-            QPushButton:hover {
-                background-color: #ede9fe;
-                border-color: #7c3aed;
-            }
-            QPushButton:pressed {
-                background-color: #ddd6fe;
-            }
-        """)
+        self.btn_cal.setObjectName("secondaryButtonSmall")
+        self.btn_cal.setIcon(get_icon("calendar", color=COLOR_PRIMARY, size=15))
+        self.btn_cal.setToolTip("เปิดปฏิทินเลือกวันที่ (พ.ศ.)")
+        self.btn_cal.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_cal.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.btn_cal.clicked.connect(self.show_calendar_popup)
         layout.addWidget(self.btn_cal)
 
-        # 3. Format Selector Dropdown
+        # 3. Compact Format Selector Dropdown
         self.cmb_format = QComboBox()
+        self.cmb_format.setObjectName("formInput")
         self.cmb_format.setToolTip("เลือกรูปแบบการแสดงผลวันที่")
-        self.cmb_format.setStyleSheet("""
-            QComboBox {
-                font-size: 12px;
-                padding: 5px 8px;
-                border: 1px solid #cbd5e1;
-                border-radius: 6px;
-                background: #f8fafc;
-                color: #334155;
-                font-weight: 500;
-            }
-            QComboBox:hover {
-                border-color: #94a3b8;
-                background: #ffffff;
-            }
-            QComboBox::drop-down {
-                border: none;
-                width: 18px;
-            }
-        """)
+        self.cmb_format.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_format.setMinimumContentsLength(14)
+        self.cmb_format.setMaximumWidth(200)
 
-        # Populate format choices
         for style_id, meta in DATE_FORMAT_STYLES.items():
             self.cmb_format.addItem(f"{meta['label']} ({meta['example']})", style_id)
 
-        # Set default selection
         idx = self.cmb_format.findData(self.current_format)
         if idx >= 0:
             self.cmb_format.setCurrentIndex(idx)
@@ -198,28 +150,28 @@ class ThaiDatePickerWidget(QWidget):
         layout.addWidget(self.cmb_format)
 
         # 4. Quick Shortcuts Menu Button
-        self.btn_quick = QPushButton("+ นัด")
-        self.btn_quick.setToolTip("เลือกวันนัดด่วน (วันนี้, +7 วัน, +14 วัน, +30 วัน)")
-        self.btn_quick.setStyleSheet("""
-            QPushButton {
-                background-color: #ffffff;
-                color: #6b21a8;
-                border: 1px solid #c4b5fd;
-                border-radius: 6px;
-                padding: 5px 9px;
-                font-size: 12px;
-                font-weight: 600;
-            }
-            QPushButton:hover {
-                background-color: #f5f3ff;
-                border-color: #7c3aed;
-            }
-        """)
+        self.btn_quick = QPushButton("+ ลัด")
+        self.btn_quick.setObjectName("secondaryButtonSmall")
+        self.btn_quick.setToolTip("เลือกวันที่ด่วน (วันนี้, +7 วัน, +14 วัน, +30 วัน)")
+        self.btn_quick.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_quick.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.btn_quick.clicked.connect(self.show_quick_menu)
         layout.addWidget(self.btn_quick)
 
         if initial_value:
             self.set_value(initial_value)
+
+    def _parse_valid_qdate(self, text: str) -> Optional[QDate]:
+        """Parse Thai/numeric date string into a validated QDate, or None if empty/invalid."""
+        if not text or not text.strip():
+            return None
+        parsed = parse_date_to_dmy(text)
+        if not parsed:
+            return None
+        d, m, be_y, _ = parsed
+        ce_y = be_y - 543 if be_y >= 2400 else be_y
+        qd = QDate(ce_y, m, d)
+        return qd if qd.isValid() else None
 
     def text(self) -> str:
         return self.txt_date.text().strip()
@@ -229,12 +181,8 @@ class ThaiDatePickerWidget(QWidget):
 
     def set_value(self, val: str):
         self._suppress_signal = True
-        self.txt_date.setText(val)
-        parsed = parse_date_to_dmy(val)
-        if parsed:
-            d, m, be_y, _ = parsed
-            ce_y = be_y - 543 if be_y >= 2400 else be_y
-            self.selected_date = QDate(ce_y, m, d)
+        self.txt_date.setText(val or "")
+        self.selected_date = self._parse_valid_qdate(val)
         self._suppress_signal = False
 
     def setText(self, val: str):
@@ -257,10 +205,11 @@ class ThaiDatePickerWidget(QWidget):
 
     def _reformat_current_value(self):
         curr_text = self.text()
-        if not curr_text and not self.selected_date:
+        if not curr_text:
+            self.selected_date = None
             return
 
-        target_date = self.selected_date if self.selected_date else curr_text
+        target_date = self.selected_date if (self.selected_date and self.selected_date.isValid()) else curr_text
         new_formatted = format_thai_date_by_style(target_date, self.current_format)
         if new_formatted and new_formatted != curr_text:
             self._suppress_signal = True
@@ -270,196 +219,160 @@ class ThaiDatePickerWidget(QWidget):
 
     def _on_text_edited(self, new_text: str):
         if not self._suppress_signal:
-            parsed = parse_date_to_dmy(new_text)
-            if parsed:
-                d, m, be_y, _ = parsed
-                ce_y = be_y - 543 if be_y >= 2400 else be_y
-                self.selected_date = QDate(ce_y, m, d)
+            if not new_text.strip():
+                self.selected_date = None
+            else:
+                self.selected_date = self._parse_valid_qdate(new_text)
             self.textChanged.emit(new_text)
 
     def apply_date(self, qdate: QDate):
+        if not qdate or not qdate.isValid():
+            return
         self.selected_date = qdate
         formatted = format_thai_date_by_style(qdate, self.current_format)
+        # Suppress _on_text_edited so yearless formats (day_month) never clobber selected_date's year
+        self._suppress_signal = True
         self.txt_date.setText(formatted)
+        self._suppress_signal = False
+        self.textChanged.emit(formatted)
 
     def show_calendar_popup(self):
         dlg = QDialog(self)
         dlg.setWindowTitle("เลือกวันที่ (ปฏิทิน พ.ศ.)")
         dlg.setWindowFlags(Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
-        dlg.setStyleSheet("""
-            QDialog {
-                background-color: #ffffff;
-                border: 2px solid #7c3aed;
-                border-radius: 12px;
-            }
-        """)
+        dlg.setStyleSheet(
+            f"QDialog {{ background-color: {COLOR_CARD_SURFACE}; "
+            f"border: 1px solid {COLOR_BORDER_STANDARD}; border-radius: 10px; }}"
+        )
 
         lay = QVBoxLayout(dlg)
         lay.setContentsMargins(14, 14, 14, 14)
         lay.setSpacing(10)
 
-        # Header title with close button
+        # Header title + Close button
         head_layout = QHBoxLayout()
-        lbl_head = QLabel("เลือกวันนัด / วันที่กระบวนพิจารณา")
-        lbl_head.setStyleSheet("font-size: 14px; font-weight: 700; color: #4c1d95;")
+        lbl_head = QLabel("เลือกวันที่ (ปฏิทิน พ.ศ.)")
+        lbl_head.setObjectName("fieldLabel")
         head_layout.addWidget(lbl_head)
         head_layout.addStretch()
 
-        btn_close = QPushButton("✕")
-        btn_close.setFixedSize(24, 24)
+        btn_close = QPushButton()
+        btn_close.setIcon(get_icon("x", color="#475569", size=14))
+        btn_close.setFixedSize(28, 28)
         btn_close.setToolTip("ปิดหน้าต่าง")
         btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_close.setStyleSheet("""
-            QPushButton {
-                background: transparent;
-                border: none;
-                color: #64748b;
-                font-size: 13px;
-                font-weight: bold;
-                border-radius: 12px;
-            }
-            QPushButton:hover {
-                background-color: #fee2e2;
-                color: #b91c1c;
-            }
-        """)
+        btn_close.setAutoDefault(False)
         btn_close.clicked.connect(dlg.reject)
         head_layout.addWidget(btn_close)
         lay.addLayout(head_layout)
 
-        # Calendar Widget with clean white styling & Arabic numerals (0-9)
+        # Calendar Widget with true Buddhist Era (พ.ศ.) navigation bar
         cal = _ArabicCalendarWidget()
-        cal.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
-        cal.setHorizontalHeaderFormat(QCalendarWidget.HorizontalHeaderFormat.ShortDayNames)
-        cal.setGridVisible(False)
-        if self.selected_date and self.selected_date.isValid():
-            cal.setSelectedDate(self.selected_date)
-        else:
-            cal.setSelectedDate(QDate.currentDate())
+        initial_qdate = (
+            self.selected_date
+            if (self.selected_date and self.selected_date.isValid())
+            else QDate.currentDate()
+        )
+        cal.setSelectedDate(initial_qdate)
 
-        # Find QToolButton for navigation in QCalendarWidget
-        tool_prev = cal.findChild(QToolButton, "qt_calendar_prevmonth")
-        tool_next = cal.findChild(QToolButton, "qt_calendar_nextmonth")
-        if tool_prev:
-            tool_prev.setIcon(get_icon("arrow-left", color="#4c1d95", size=14))
-        if tool_next:
-            tool_next.setIcon(get_icon("arrow-right", color="#4c1d95", size=14))
+        # Custom B.E. Navigation Bar: [◀] [Month Combo] [พ.ศ. Year SpinBox] [▶]
+        nav_frame = QFrame()
+        nav_frame.setObjectName("previewCalloutBox")
+        nav_lay = QHBoxLayout(nav_frame)
+        nav_lay.setContentsMargins(6, 5, 6, 5)
+        nav_lay.setSpacing(6)
 
-        cal.setStyleSheet("""
-            QCalendarWidget {
-                background-color: #ffffff;
-                border: 1.5px solid #e2e8f0;
-                border-radius: 8px;
-            }
-            QCalendarWidget QWidget#qt_calendar_navigationbar {
-                background-color: #f5f3ff;
-                border-bottom: 1.5px solid #ddd6fe;
-                border-top-left-radius: 7px;
-                border-top-right-radius: 7px;
-                min-height: 38px;
-            }
-            QCalendarWidget QToolButton {
-                color: #4c1d95;
-                background-color: #ffffff;
-                border: 1.5px solid #d8b4fe;
-                border-radius: 6px;
-                font-size: 13px;
-                font-weight: 700;
-                margin: 2px 3px;
-                padding: 3px 8px;
-            }
-            QCalendarWidget QToolButton:hover {
-                background-color: #ede9fe;
-                border-color: #7c3aed;
-            }
-            QCalendarWidget QToolButton:pressed {
-                background-color: #ddd6fe;
-            }
-            QCalendarWidget QHeaderView::section {
-                background-color: #faf5ff;
-                color: #4c1d95;
-                font-weight: 700;
-                font-size: 12px;
-                padding: 5px 0px;
-                border: none;
-                border-bottom: 1.5px solid #e9d5ff;
-            }
-            QCalendarWidget QTableView {
-                background-color: #ffffff;
-                alternate-background-color: #faf5ff;
-                color: #0f172a;
-                font-size: 13px;
-                font-weight: 500;
-                selection-background-color: #7c3aed;
-                selection-color: #ffffff;
-                gridline-color: #f8fafc;
-                border: none;
-                outline: none;
-            }
-            QCalendarWidget QTableView:item:hover {
-                background-color: #ede9fe;
-                color: #4c1d95;
-            }
-            QCalendarWidget QTableView:item:selected {
-                background-color: #7c3aed;
-                color: #ffffff;
-                font-weight: 700;
-            }
-            QCalendarWidget QSpinBox {
-                background-color: #ffffff;
-                color: #4c1d95;
-                font-weight: 700;
-                border: 1.5px solid #d8b4fe;
-                border-radius: 6px;
-                padding: 2px 4px;
-            }
-            QCalendarWidget QMenu {
-                background-color: #ffffff;
-                color: #0f172a;
-                border: 1.5px solid #ddd6fe;
-                border-radius: 6px;
-                padding: 4px;
-            }
-        """)
+        btn_prev = QPushButton()
+        btn_prev.setObjectName("secondaryButtonSmall")
+        btn_prev.setIcon(get_icon("arrow-left", color=COLOR_TEXT_MAIN, size=14))
+        btn_prev.setToolTip("เดือนก่อนหน้า")
+        btn_prev.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_prev.setAutoDefault(False)
+        btn_prev.setFixedWidth(34)
+
+        cmb_month = QComboBox()
+        cmb_month.setObjectName("formInput")
+        cmb_month.addItems(THAI_MONTH_NAMES)
+        cmb_month.setCurrentIndex(initial_qdate.month() - 1)
+
+        spin_be_year = QSpinBox()
+        spin_be_year.setObjectName("formInput")
+        spin_be_year.setLocale(QLocale.c())
+        spin_be_year.setRange(2450, 2700)
+        spin_be_year.setPrefix("พ.ศ. ")
+        spin_be_year.setValue(initial_qdate.year() + 543)
+        spin_be_year.setMinimumWidth(112)
+
+        btn_next = QPushButton()
+        btn_next.setObjectName("secondaryButtonSmall")
+        btn_next.setIcon(get_icon("arrow-right", color=COLOR_TEXT_MAIN, size=14))
+        btn_next.setToolTip("เดือนถัดไป")
+        btn_next.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_next.setAutoDefault(False)
+        btn_next.setFixedWidth(34)
+
+        nav_lay.addWidget(btn_prev)
+        nav_lay.addWidget(cmb_month, 1)
+        nav_lay.addWidget(spin_be_year)
+        nav_lay.addWidget(btn_next)
+        lay.addWidget(nav_frame)
+
+        _syncing_nav = [False]
+
+        def _sync_nav_from_cal(ce_year: int, month: int):
+            if _syncing_nav[0]:
+                return
+            _syncing_nav[0] = True
+            cmb_month.setCurrentIndex(max(0, min(11, month - 1)))
+            spin_be_year.setValue(ce_year + 543)
+            _syncing_nav[0] = False
+
+        def _apply_nav_to_cal():
+            if _syncing_nav[0]:
+                return
+            _syncing_nav[0] = True
+            ce_year = spin_be_year.value() - 543
+            month = cmb_month.currentIndex() + 1
+            cal.setCurrentPage(ce_year, month)
+            _syncing_nav[0] = False
+
+        btn_prev.clicked.connect(cal.showPreviousMonth)
+        btn_next.clicked.connect(cal.showNextMonth)
+        cmb_month.currentIndexChanged.connect(lambda _i: _apply_nav_to_cal())
+        spin_be_year.valueChanged.connect(lambda _v: _apply_nav_to_cal())
+        cal.currentPageChanged.connect(_sync_nav_from_cal)
+
         lay.addWidget(cal)
+
+        # Live preview of currently selected date in active format
+        lbl_preview = QLabel()
+        lbl_preview.setObjectName("helperText")
+        lbl_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        def _update_preview():
+            qd = cal.selectedDate()
+            sample = format_thai_date_by_style(qd, self.current_format)
+            lbl_preview.setText(f"วันที่ที่เลือก: {sample}")
+
+        _update_preview()
+        cal.selectionChanged.connect(_update_preview)
+        lay.addWidget(lbl_preview)
 
         # Quick preset buttons row
         h_quick = QHBoxLayout()
         h_quick.setSpacing(6)
-
-        presets = [
-            ("วันนี้", 0),
-            ("+7 วัน", 7),
-            ("+14 วัน", 14),
-            ("+30 วัน", 30),
-        ]
         today = QDate.currentDate()
-        for label, days in presets:
+        for label, days in [("วันนี้", 0), ("+7 วัน", 7), ("+14 วัน", 14), ("+30 วัน", 30)]:
             btn = QPushButton(label)
+            btn.setObjectName("secondaryButtonSmall")
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setStyleSheet("""
-                QPushButton {
-                    background-color: #f5f3ff;
-                    color: #581c87;
-                    border: 1.5px solid #c4b5fd;
-                    border-radius: 6px;
-                    padding: 5px 8px;
-                    font-size: 12px;
-                    font-weight: 600;
-                }
-                QPushButton:hover {
-                    background-color: #7c3aed;
-                    color: #ffffff;
-                    border-color: #6d28d9;
-                }
-            """)
+            btn.setAutoDefault(False)
             target_qdate = today.addDays(days)
             btn.clicked.connect(lambda checked=False, qd=target_qdate: (
                 self.apply_date(qd),
-                dlg.accept()
+                dlg.accept(),
             ))
             h_quick.addWidget(btn)
-
         lay.addLayout(h_quick)
 
         # Action buttons row (Cancel & Confirm)
@@ -467,88 +380,52 @@ class ThaiDatePickerWidget(QWidget):
         h_actions.setSpacing(8)
 
         btn_cancel = QPushButton("ยกเลิก")
+        btn_cancel.setObjectName("secondaryButton")
         btn_cancel.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_cancel.setStyleSheet("""
-            QPushButton {
-                background-color: #ffffff;
-                color: #475569;
-                border: 1.5px solid #cbd5e1;
-                border-radius: 6px;
-                padding: 7px 14px;
-                font-size: 13px;
-                font-weight: 600;
-            }
-            QPushButton:hover {
-                background-color: #f1f5f9;
-                border-color: #94a3b8;
-                color: #1e293b;
-            }
-        """)
+        btn_cancel.setAutoDefault(False)
         btn_cancel.clicked.connect(dlg.reject)
         h_actions.addWidget(btn_cancel)
 
-        btn_confirm = QPushButton("ตกลงเลือกวันนี้")
+        btn_confirm = QPushButton("ยืนยันวันที่เลือก")
+        btn_confirm.setObjectName("primaryButton")
         btn_confirm.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_confirm.setStyleSheet("""
-            QPushButton {
-                background-color: #4c1d95;
-                color: #ffffff;
-                border: 1.5px solid #3b0764;
-                border-radius: 6px;
-                padding: 7px 16px;
-                font-size: 13px;
-                font-weight: 600;
-            }
-            QPushButton:hover {
-                background-color: #5b21b6;
-                border-color: #4c1d95;
-            }
-            QPushButton:pressed {
-                background-color: #3b0764;
-            }
-        """)
+        btn_confirm.setDefault(True)
         btn_confirm.clicked.connect(lambda: (
             self.apply_date(cal.selectedDate()),
-            dlg.accept()
+            dlg.accept(),
         ))
         h_actions.addWidget(btn_confirm, 1)
-
         lay.addLayout(h_actions)
 
         cal.activated.connect(lambda qd: (
             self.apply_date(qd),
-            dlg.accept()
+            dlg.accept(),
         ))
 
         dlg.adjustSize()
 
-        # Position popup near button
-        btn_pos = self.btn_cal.mapToGlobal(QPoint(0, self.btn_cal.height()))
-        dlg.move(btn_pos.x() - 100, btn_pos.y() + 4)
+        # Position popup near anchor button and clamp strictly within screen bounds
+        anchor = self.btn_cal
+        btn_pos = anchor.mapToGlobal(QPoint(0, anchor.height()))
+        screen = QGuiApplication.screenAt(btn_pos) or QGuiApplication.primaryScreen()
+        x = btn_pos.x() - 60
+        y = btn_pos.y() + 4
+        if screen is not None:
+            avail = screen.availableGeometry()
+            w = dlg.width()
+            h = dlg.height()
+            if x + w > avail.right():
+                x = avail.right() - w - 8
+            if x < avail.left():
+                x = avail.left() + 8
+            if y + h > avail.bottom():
+                above_y = anchor.mapToGlobal(QPoint(0, 0)).y() - h - 4
+                y = above_y if above_y >= avail.top() else max(avail.top() + 8, avail.bottom() - h - 8)
+        dlg.move(x, y)
         dlg.exec()
 
     def show_quick_menu(self):
         menu = QMenu(self)
-        menu.setStyleSheet("""
-            QMenu {
-                background-color: #ffffff;
-                border: 1px solid #cbd5e1;
-                border-radius: 8px;
-                padding: 6px;
-                font-size: 13px;
-            }
-            QMenu::item {
-                padding: 6px 18px;
-                border-radius: 4px;
-                color: #1e293b;
-            }
-            QMenu::item:selected {
-                background-color: #f3e8ff;
-                color: #4c1d95;
-                font-weight: 600;
-            }
-        """)
-
         today = QDate.currentDate()
         options = [
             ("วันนี้", 0),
@@ -577,14 +454,13 @@ def open_thai_calendar_popup(
     format_style: str = "full"
 ) -> None:
     """
-    Open the styled Thai Buddhist calendar popup near `anchor_widget` and invoke
+    Open the styled Thai Buddhist Era calendar popup near `anchor_widget` and invoke
     `on_selected(formatted_thai_date_str)` when the user selects a date.
     Shared by CaseInfoSectionWidget and CompromiseDetailsWidget.
     """
     picker = ThaiDatePickerWidget(initial_value=current_text or "", default_format=format_style, parent=parent)
     picker.setVisible(False)
 
-    # Position the popup relative to the caller's anchor button
     if anchor_widget is not None:
         picker.btn_cal = anchor_widget
 
@@ -596,4 +472,3 @@ def open_thai_calendar_popup(
     picker.apply_date = _on_apply
     picker.show_calendar_popup()
     picker.deleteLater()
-

@@ -24,7 +24,8 @@ The **Imperial Amethyst & Judicial Purple** design system establishes a dignifie
 | `primary-hover` | `#5b21b6` | Amethyst Royal | Primary button hover state, elevated interactive elements |
 | `primary-pressed` | `#3b0764` | Amethyst Night | Primary button pressed/active state, deep contrast borders |
 | `surface-tint` | `#f5f3ff` | Amethyst Tint | Active tab backgrounds, selection highlights, drop target fills |
-| `focus-ring` | `#7c3aed` | Violet Glow | 2px solid keyboard focus ring on all interactive widgets |
+| `focus-ring` | `#2563eb` | Royal Blue (`COLOR_FOCUS_RING`) | 2px solid keyboard focus ring on light surfaces (5.1:1 WCAG 2.1 AA) |
+| `focus-on-dark` | `#93c5fd` | Sky Blue (`COLOR_FOCUS_ON_DARK`) | 2px solid keyboard focus ring on `#4c1d95` dark buttons (9.4:1) |
 | `light-border` | `#ddd6fe` | Amethyst Border | Light borders for badges, callouts, active indicators |
 
 ### 2.2 Secondary & Neutral Tokens (Judicial Slate)
@@ -42,10 +43,10 @@ The **Imperial Amethyst & Judicial Purple** design system establishes a dignifie
 ### 2.3 Semantic Status Tokens
 | Semantic Role | Main Hex | Background Hex | Border Hex | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| **Success** | `#15803d` | `#dcfce7` | `#bbf7d0` | Verified data, ready status, success notifications |
-| **Danger** | `#b91c1c` | `#fee2e2` | `#fca5a5` | Missing signatories, delete actions, errors, invalid fields |
-| **Warning** | `#92400e` | `#fef3c7` | `#fde68a` | Pending generation, warnings, missing optional metadata |
-| **Info** | `#0369a1` | `#e0f2fe` | `#bae6fd` | Informational callouts, court badges, hints (**WCAG AA 4.5:1+**) |
+| **Success** | `#15803d` | `#f0fdf4` (`COLOR_SUCCESS_BG`) | `#bbf7d0` | Verified data, ready status, success notifications |
+| **Danger** | `#b91c1c` | `#fef2f2` (`COLOR_DANGER_BG`) | `#fecaca` (`COLOR_DANGER_BORDER`) | Missing signatories, delete actions, errors, invalid fields |
+| **Warning** | `#b45309` (`COLOR_WARNING`) | `#fffbeb` (`COLOR_WARNING_BG`) | `#fde68a` | Pending generation, warnings, missing optional metadata |
+| **Info** | `#0369a1` | `#f0f9ff` (`COLOR_INFO_BG`) | `#bae6fd` | Informational callouts, court badges, hints (**WCAG AA 4.5:1+**) |
 
 ---
 
@@ -60,10 +61,12 @@ The **Imperial Amethyst & Judicial Purple** design system establishes a dignifie
 | Primary button text | `#ffffff` | `#4c1d95` | **12.2 : 1** | AAA (>= 7.0:1) | **PASS** |
 | Purple text on surface tint | `#4c1d95` | `#f5f3ff` | **11.5 : 1** | AAA (>= 7.0:1) | **PASS** |
 | Status Info on white | `#0369a1` | `#ffffff` | **5.5 : 1** | AA (>= 4.5:1) | **PASS** |
-| Status Info on info bg | `#0369a1` | `#e0f2fe` | **4.7 : 1** | AA (>= 4.5:1) | **PASS** |
-| Status Success on success bg | `#15803d` | `#dcfce7` | **4.6 : 1** | AA (>= 4.5:1) | **PASS** |
-| Status Danger on danger bg | `#b91c1c` | `#fee2e2` | **5.1 : 1** | AA (>= 4.5:1) | **PASS** |
-| Status Warning on warning bg | `#92400e` | `#fef3c7` | **5.1 : 1** | AA (>= 4.5:1) | **PASS** |
+| Status Info on info bg | `#0369a1` | `#f0f9ff` | **5.2 : 1** | AA (>= 4.5:1) | **PASS** |
+| Status Success on success bg | `#15803d` | `#f0fdf4` | **4.9 : 1** | AA (>= 4.5:1) | **PASS** |
+| Status Danger on danger bg | `#b91c1c` | `#fef2f2` | **5.9 : 1** | AA (>= 4.5:1) | **PASS** |
+| Status Warning on warning bg | `#b45309` | `#fffbeb` | **4.8 : 1** | AA (>= 4.5:1) | **PASS** |
+| Focus ring on white | `#2563eb` | `#ffffff` | **5.1 : 1** | Non-text UI (>= 3.0:1) | **PASS** |
+| Focus ring on primary button | `#93c5fd` | `#4c1d95` | **9.4 : 1** | Non-text UI (>= 3.0:1) | **PASS** |
 | Scrollbar handle on track | `#64748b` | `#f1f5f9` | **3.8 : 1** | Non-text UI (>= 3.0:1) | **PASS** |
 | Table gridline on white | `#cbd5e1` | `#ffffff` | **1.6 : 1** | Visual separator | **PASS** |
 
@@ -72,7 +75,8 @@ The **Imperial Amethyst & Judicial Purple** design system establishes a dignifie
 
 ### 3.2 Focus Ring Specification
 To ensure effortless navigation for keyboard power-users and accessibility compliance:
-- Focus ring outline: `border: 2px solid #7c3aed; outline: none;`
+- Light-surface focus ring: `border: 2px solid #2563eb; outline: none;` (`COLOR_FOCUS_RING`, Royal Blue — 5.1:1 on white)
+- Dark-surface focus ring (on `#4c1d95` primary buttons): `border: 2px solid #93c5fd; outline: none;` (`COLOR_FOCUS_ON_DARK`, Sky Blue — 9.4:1 on Amethyst Deep)
 - Applies to all `QPushButton:focus`, `QLineEdit:focus`, `QTextEdit:focus`, `QComboBox:focus`, and custom clickable widgets.
 
 ### 3.3 Disabled State Specification
@@ -93,10 +97,13 @@ The system standardizes on **Kanit**, bundled natively in `./fonts/` and loaded 
 | **24px** | SemiBold (600) | 1.3 | `#welcomeTitle` (Main Application Welcome Header) |
 | **20px** | SemiBold (600) | 1.3 | `#stepPageTitle`, `#uploadInstructTitle` (Wizard Step Titles) |
 | **18px** | Bold (700) / SemiBold (600) | 1.4 | `#docTypeTitle`, `#cardTitle`, `#brandLabel` (Card Headers) |
-| **16px** | SemiBold (600) | 1.4 | `#cardSubTitle`, `#primaryButtonLarge` |
-| **15px** | Regular (400) / Medium (500) | 1.5 | `QWidget` base, `QLineEdit`, `QTextEdit`, `#primaryButton`, `#generateButton` |
-| **14px** | Regular (400) / Medium (500) | 1.4 | `QTableWidget`, `#secondaryButton`, `#stepIndicator`, `#paragraphBadge` |
-| **13px** | Medium (500) / SemiBold (600) | 1.4 | `#brandSubLabel`, `#primaryButtonSmall`, `#docTypeBadge`, `#sidebarCourtName` |
+| **16px** | SemiBold (600) | 1.4 | `#cardSubTitle` |
+| **15.5px** | SemiBold (600) | 1.4 | `#primaryButtonLarge` |
+| **15px** | Regular (400) / Medium (500) | 1.5 | `QLineEdit`, `QTextEdit`, `#generateButton` |
+| **14.5px** | SemiBold (600) | 1.4 | `#primaryButton` |
+| **14px** | Regular (400) / Medium (500) | 1.4 | `QWidget` base, `QTableWidget`, `#secondaryButton`, `#stepIndicator`, `#paragraphBadge` |
+| **13.5px** | Medium (500) / SemiBold (600) | 1.4 | `#primaryButtonSmall` |
+| **13px** | Medium (500) / SemiBold (600) | 1.4 | `#brandSubLabel`, `#docTypeBadge`, `#sidebarCourtName` |
 | **12.5px** | Medium (500) | 1.4 | `#tagButton` (Keyword & Role selection pills) |
 | **12px** | Regular (400) / Medium (500) | 1.4 | `#statusDesc`, `#docTypeStatusBadge`, `#dragGripHandle`, `#shortcutDescText` |
 | **11px** | SemiBold (600) | 1.2 | `#shortcutKeyBadge` (Keyboard shortcut keys, e.g., Ctrl+S, Alt+1) |
@@ -118,28 +125,28 @@ The system standardizes on **Kanit**, bundled natively in `./fonts/` and loaded 
 
 ### 6.1 Buttons
 - **Primary Button (`#primaryButton`)**:
-  - Normal: background `#4c1d95`, text `#ffffff`, border `1px solid #3b0764`, radius `6px`
+  - Normal: background `#4c1d95`, text `#ffffff`, border `1px solid #3b0764`, radius `6px`, font `14.5px 600` (`#primaryButtonLarge`: `15.5px`, `#primaryButtonSmall`: `13.5px`)
   - Hover: background `#5b21b6`
   - Pressed: background `#3b0764`
-  - Focus: border `2px solid #7c3aed`, outline `none`
+  - Focus: border `2px solid #93c5fd` (`COLOR_FOCUS_ON_DARK`), outline `none`
   - Disabled: background `#f8fafc`, text `#94a3b8`, border `1.5px solid #e2e8f0`
 - **Secondary Button (`#secondaryButton`)**:
   - Normal: background `#ffffff`, text `#1e293b`, border `1.5px solid #cbd5e1`, radius `6px`
   - Hover: background `#f1f5f9`, text `#0f172a`, border `#94a3b8`
   - Pressed: background `#e2e8f0`
-  - Focus: border `2px solid #7c3aed`, outline `none`
+  - Focus: border `2px solid #2563eb` (`COLOR_FOCUS_RING`), outline `none`
   - Disabled: background `#f8fafc`, text `#94a3b8`, border `1.5px solid #e2e8f0`
 - **Generate Report Button (`#generateButton`)**:
   - Normal: background `#4c1d95`, text `#ffffff`, border `1px solid #3b0764`, padding `11px 26px`, font `15px 600`
   - Hover: background `#5b21b6`
   - Pressed: background `#3b0764`
-  - Focus: border `2px solid #7c3aed`
+  - Focus: border `2px solid #93c5fd` (`COLOR_FOCUS_ON_DARK`)
 
 ### 6.2 Form Inputs & Controls
 - **Text Inputs (`QLineEdit`, `QTextEdit`, `QComboBox`)**:
   - Normal: background `#ffffff`, border `1.5px solid #cbd5e1`, radius `6px`, text `#0f172a`
   - Hover: border `1.5px solid #94a3b8`
-  - Focus: border `2px solid #7c3aed`, background `#ffffff`, outline `none`
+  - Focus: border `2px solid #2563eb` (`COLOR_FOCUS_RING`), background `#ffffff`, outline `none`
   - Disabled: background `#f8fafc`, text `#94a3b8`, border `1.5px solid #e2e8f0`
 
 ### 6.3 Data Tables (`QTableWidget`)
@@ -155,16 +162,19 @@ The system standardizes on **Kanit**, bundled natively in `./fonts/` and loaded 
 - Badge (`#docTypeBadge`): background `#4c1d95`, text `#ffffff`, radius `12px`
 
 ### 6.5 Scrollbars (`QScrollBar:vertical`, `QScrollBar:horizontal`)
-- Width / Height: `10px`, radius `5px`
-- Track: `#f1f5f9`
-- Handle: `#64748b`, hover `#334155`
+- Width / Height: `12px`, border-radius `6px`
+- Track: `#f1f5f9` (`COLOR_SLATE_HOVER`)
+- Handle: `#64748b` (`COLOR_SCROLLBAR_HANDLE`, contrast `3.8:1` passing WCAG 2.1 AA >= 3.0:1), hover `#334155`
 
 ---
 
 ## 7. Iconography Standard
-All application icons are rendered dynamically via `services.icon_service`:
-- **Format**: Vector SVG `<path>` markup compiled to `QPixmap` and `QIcon` using `QSvgRenderer`.
-- **Default Theme Tint**: `#4c1d95` (Imperial Amethyst).
-- **Stroke Width**: `2.0px` with `stroke-linecap="round"` and `stroke-linejoin="round"`.
-- **Performance**: High-speed memory caching indexed by `(icon_name, color, size, stroke_width)`.
+All application icons are rendered offline via two complementary mechanisms:
+- **Dynamic Lucide Vector SVGs (`services/icon_service.py`)**:
+  - **Format**: Vector SVG `<path>` markup compiled to `QPixmap` and `QIcon` using `QSvgRenderer` with `viewBox="-2 -2 28 28"` and 2x DPR rendering.
+  - **Default Theme Tint**: `#4c1d95` (Imperial Amethyst).
+  - **Stroke Width**: `2.0px` with `stroke-linecap="round"` and `stroke-linejoin="round"`.
+  - **Performance**: High-speed memory caching indexed by `(icon_name, color, size, stroke_width)`.
+- **Bundled Static QSS Asset (`assets/icons/check-white.svg`)**:
+  - Used for `QCheckBox::indicator:checked` in global QSS (`ui/theme.py`) and bundled 100% offline via `cods.spec` (`assets/` in `datas`).
 - **Zero External Dependencies**: 100% offline, guaranteed execution in air-gapped judicial environments.

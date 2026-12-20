@@ -65,7 +65,7 @@ class TestFormSections(unittest.TestCase):
 
         # Test quick-fill hearing time buttons
         widget.btn_time_0900.click()
-        self.assertEqual(widget.txt_time.text(), "9.00")
+        self.assertEqual(widget.txt_time.text(), "09.00")
 
         widget.btn_time_1330.click()
         self.assertEqual(widget.txt_time.text(), "13.30")

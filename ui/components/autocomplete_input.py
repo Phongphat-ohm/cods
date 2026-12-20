@@ -3,7 +3,6 @@ Judicial Autocomplete Input Component
 Custom standalone autocomplete input for Court of Justice workflows.
 Displays filtered suggestions immediately on focus/click without requiring prior typing.
 Supports Up/Down keyboard navigation, Enter/Tab commit, Esc dismiss, and real-time substring filtering.
-100% Offline, Native PySide6 implementation. Zero emojis.
 """
 
 from typing import List, Optional
@@ -13,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, Signal, QPoint, QEvent
 from PySide6.QtGui import QKeyEvent, QFocusEvent
+import shiboken6
 
 
 class AutocompletePopup(QFrame):
@@ -54,21 +54,38 @@ class JudicialAutocompleteInput(QLineEdit):
         self._show_on_focus: bool = True
         self._max_visible_items: int = 7
 
-        # Setup popup
+        # Setup popup with single click connection (no duplicate itemPressed emission)
         self.popup = AutocompletePopup(None)
         self.popup.list_widget.itemClicked.connect(self._on_item_clicked)
-        self.popup.list_widget.itemPressed.connect(self._on_item_clicked)
 
-        # Install event filter on application to handle clicks outside the popup/input
-        QApplication.instance().installEventFilter(self)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
 
-        # Wire text edits for live filtering
+        # Ensure popup and global event filter are always cleaned up on widget destruction
+        self.destroyed.connect(self._cleanup_resources)
         self.textEdited.connect(self._on_text_edited)
+
+    def _cleanup_resources(self):
+        app = QApplication.instance()
+        if app is not None:
+            try:
+                app.removeEventFilter(self)
+            except Exception:
+                pass
+        popup = getattr(self, "popup", None)
+        if popup is not None and shiboken6.isValid(popup):
+            try:
+                popup.hide()
+                popup.deleteLater()
+            except Exception:
+                pass
+        self.popup = None
 
     def set_items(self, items: List[str]):
         """Update the list of suggestion items."""
         self._all_items = [str(it).strip() for it in items if str(it).strip()]
-        if self.popup.isVisible():
+        if self.is_popup_visible():
             self._filter_and_show(self.text())
 
     def get_items(self) -> List[str]:
@@ -88,7 +105,7 @@ class JudicialAutocompleteInput(QLineEdit):
         clean = str(item).strip()
         if clean and clean not in self._all_items:
             self._all_items.append(clean)
-            if self.popup.isVisible():
+            if self.is_popup_visible():
                 self._filter_and_show(self.text())
 
     def set_show_on_focus(self, enabled: bool):
@@ -99,7 +116,7 @@ class JudicialAutocompleteInput(QLineEdit):
     # Filtering & Popup Display
     # -------------------------------------------------------------------------
     def _filter_and_show(self, query: str = ""):
-        if not self.isVisible():
+        if not self.isVisible() or self.popup is None or not shiboken6.isValid(self.popup):
             self.hide_popup()
             return
 
@@ -115,25 +132,29 @@ class JudicialAutocompleteInput(QLineEdit):
 
         self.popup.list_widget.clear()
         for it in self._filtered_items:
-            item = QListWidgetItem(it)
-            self.popup.list_widget.addItem(item)
+            self.popup.list_widget.addItem(QListWidgetItem(it))
 
-        # Calculate height based on item count
         item_count = min(len(self._filtered_items), self._max_visible_items)
-        item_height = 34
-        popup_height = (item_count * item_height) + 6
+        item_height = max(32, self.fontMetrics().height() + 14)
+        popup_height = (item_count * item_height) + 10
 
-        # Position popup directly beneath the QLineEdit or flip above if bottom overflows screen
         screen = self.screen() or QApplication.primaryScreen()
         avail_geo = screen.availableGeometry() if screen else None
 
         popup_width = max(self.width(), 220)
         global_pos = self.mapToGlobal(QPoint(0, self.height() + 2))
 
-        if avail_geo and (global_pos.y() + popup_height > avail_geo.bottom() - 10):
-            above_y = self.mapToGlobal(QPoint(0, -popup_height - 2)).y()
-            if above_y >= avail_geo.top():
-                global_pos.setY(above_y)
+        if avail_geo is not None:
+            # Flip above if bottom overflows screen
+            if global_pos.y() + popup_height > avail_geo.bottom() - 8:
+                above_y = self.mapToGlobal(QPoint(0, -popup_height - 2)).y()
+                if above_y >= avail_geo.top():
+                    global_pos.setY(above_y)
+            # Clamp horizontally so popup never overflows right or left screen edge
+            if global_pos.x() + popup_width > avail_geo.right() - 8:
+                global_pos.setX(max(avail_geo.left() + 8, avail_geo.right() - popup_width - 8))
+            if global_pos.x() < avail_geo.left() + 8:
+                global_pos.setX(avail_geo.left() + 8)
 
         self.popup.setGeometry(global_pos.x(), global_pos.y(), popup_width, popup_height)
 
@@ -142,18 +163,23 @@ class JudicialAutocompleteInput(QLineEdit):
 
     def hide_popup(self):
         """Hide the suggestion popup if visible."""
-        try:
-            if hasattr(self, 'popup') and self.popup is not None and self.popup.isVisible():
-                self.popup.hide()
-        except (RuntimeError, AttributeError):
-            pass
+        popup = getattr(self, "popup", None)
+        if popup is not None and shiboken6.isValid(popup):
+            try:
+                if popup.isVisible():
+                    popup.hide()
+            except (RuntimeError, AttributeError):
+                pass
 
     def is_popup_visible(self) -> bool:
         """Check if suggestion popup is currently visible."""
-        try:
-            return hasattr(self, 'popup') and self.popup is not None and self.popup.isVisible()
-        except (RuntimeError, AttributeError):
-            return False
+        popup = getattr(self, "popup", None)
+        if popup is not None and shiboken6.isValid(popup):
+            try:
+                return popup.isVisible()
+            except (RuntimeError, AttributeError):
+                return False
+        return False
 
     # -------------------------------------------------------------------------
     # Selection Handlers
@@ -191,18 +217,15 @@ class JudicialAutocompleteInput(QLineEdit):
 
     def focusOutEvent(self, event: QFocusEvent):
         super().focusOutEvent(event)
-        # Note: Do not hide popup immediately here so mouse clicks on popup items work.
-        # Clicking outside will be caught by eventFilter, and Tab/Enter are handled by keyPressEvent.
 
     def eventFilter(self, watched, event):
         if self.is_popup_visible():
             if event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick):
-                # Check if click is on input or popup
                 pos = event.globalPosition().toPoint() if hasattr(event, "globalPosition") else event.globalPos()
                 input_rect = self.geometry()
                 input_global = self.mapToGlobal(QPoint(0, 0))
                 input_rect.moveTo(input_global)
-                
+
                 popup_rect = self.popup.geometry()
                 if not input_rect.contains(pos) and not popup_rect.contains(pos):
                     self.hide_popup()
@@ -212,13 +235,13 @@ class JudicialAutocompleteInput(QLineEdit):
 
     def mousePressEvent(self, event):
         super().mousePressEvent(event)
-        if self._show_on_focus and not self.popup.isVisible():
+        if self._show_on_focus and not self.is_popup_visible():
             self._filter_and_show(self.text())
 
     def keyPressEvent(self, event: QKeyEvent):
         key = event.key()
 
-        if self.popup.isVisible():
+        if self.is_popup_visible():
             if key == Qt.Key.Key_Down:
                 current_row = self.popup.list_widget.currentRow()
                 if current_row < self.popup.list_widget.count() - 1:
@@ -243,11 +266,8 @@ class JudicialAutocompleteInput(QLineEdit):
                     self._commit_selection(current_row)
                     event.accept()
                     return
-                elif self._filtered_items:
-                    # Select first match if none explicitly highlighted
-                    self._commit_selection(0)
-                    event.accept()
-                    return
+                # If no row is explicitly highlighted, hide popup and let Enter submit typed value
+                self.hide_popup()
 
             elif key == Qt.Key.Key_Tab:
                 current_row = self.popup.list_widget.currentRow()
@@ -255,7 +275,6 @@ class JudicialAutocompleteInput(QLineEdit):
                     self._commit_selection(current_row)
                 else:
                     self.hide_popup()
-                # Pass Tab event to super so Qt moves focus to the next field smoothly
                 super().keyPressEvent(event)
                 return
 
@@ -265,9 +284,8 @@ class JudicialAutocompleteInput(QLineEdit):
                 return
 
         elif key == Qt.Key.Key_Down:
-            # If popup is hidden, pressing down opens it
             self._filter_and_show(self.text())
-            if self.popup.list_widget.count() > 0:
+            if self.is_popup_visible() and self.popup.list_widget.count() > 0:
                 self.popup.list_widget.setCurrentRow(0)
             event.accept()
             return
@@ -276,31 +294,17 @@ class JudicialAutocompleteInput(QLineEdit):
 
     def moveEvent(self, event):
         super().moveEvent(event)
-        try:
-            if hasattr(self, 'popup') and self.popup is not None and self.popup.isVisible():
-                global_pos = self.mapToGlobal(QPoint(0, self.height() + 2))
-                self.popup.move(global_pos)
-        except (RuntimeError, AttributeError):
-            pass
+        if self.is_popup_visible():
+            self._filter_and_show(self.text())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        try:
-            if hasattr(self, 'popup') and self.popup is not None and self.popup.isVisible():
+        if self.is_popup_visible():
+            try:
                 self.popup.setFixedWidth(max(self.width(), 220))
-        except (RuntimeError, AttributeError):
-            pass
-
-    def hideEvent(self, event):
-        self.hide_popup()
-        super().hideEvent(event)
+            except (RuntimeError, AttributeError):
+                pass
 
     def closeEvent(self, event):
-        self.hide_popup()
-        app = QApplication.instance()
-        if app:
-            try:
-                app.removeEventFilter(self)
-            except Exception:
-                pass
+        self._cleanup_resources()
         super().closeEvent(event)

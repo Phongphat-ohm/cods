@@ -1,78 +1,76 @@
 """
 Variable Definition Dialog Component
 Interactive modal dialog to define and insert template variables
-with input type selection and rich date format choices.
+with input type selection and rich date format choices (zero emojis).
 """
 
 import re
-from typing import Dict, Any, List, Optional
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-    QComboBox, QDialog, QRadioButton, QButtonGroup, QFrame, QMessageBox
+    QComboBox, QRadioButton, QButtonGroup, QFrame, QMessageBox, QScrollArea
 )
+from PySide6.QtCore import Qt
 from services.icon_service import get_icon
 from services.template_variable_service import DATE_FORMAT_STYLES
+from ui.dialogs.base_dialog import BaseModalDialog
+from ui.theme import COLOR_PRIMARY, COLOR_WARNING, COLOR_CARD_SURFACE
 
 
-class VariableDefineDialog(QDialog):
-    """
-    Interactive modal dialog to define and insert template variables
-    with input type selection and rich date format choices.
-    """
+class VariableDefineDialog(BaseModalDialog):
+    """Interactive modal dialog to define and insert typed template variables."""
 
     def __init__(self, initial_name: str = "", initial_type: str = "date", parent=None):
         super().__init__(parent)
-        self.setWindowTitle("กำหนดชิปตัวแปรและประเภทการกรอกข้อมูล - CODS")
-        self.resize(500, 480)
-        self.setStyleSheet("""
-            QDialog {
-                background-color: #ffffff;
-                font-family: Kanit, sans-serif;
-            }
-        """)
+        self.setWindowTitle("กำหนดตัวแปรและประเภทการกรอกข้อมูล - CODS")
         self.generated_tag: str = ""
+        self.clamp_to_screen(540, 520, min_w=460, min_h=420)
         self.init_ui(initial_name, initial_type)
 
     def init_ui(self, initial_name: str, initial_type: str = "date"):
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 20, 22, 20)
-        layout.setSpacing(14)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
-        # Header Title
-        lbl_head = QLabel("กำหนดตัวแปรและประเภทข้อมูล (Input Type)")
-        lbl_head.setStyleSheet("font-size: 17px; font-weight: 700; color: #4c1d95;")
-        layout.addWidget(lbl_head)
+        header = self.build_header(
+            "กำหนดตัวแปรและประเภทข้อมูล",
+            "เลือกประเภทตัวแปรเพื่อให้ระบบแสดงช่องกรอกที่เหมาะสม เช่น ปฏิทิน พ.ศ., เวลา หรือรายการตัวเลือก",
+            icon_name="tag",
+        )
+        root.addWidget(header)
 
-        lbl_desc = QLabel("เลือกประเภทของตัวแปร เพื่อให้ระบบแสดงช่องกรอกที่เหมาะสม (เช่น ปฏิทินเลือกวัน, ช่องตัวเลข, ตัวเลือก)")
-        lbl_desc.setStyleSheet("font-size: 13px; color: #64748b;")
-        lbl_desc.setWordWrap(True)
-        layout.addWidget(lbl_desc)
+        scroll = QScrollArea()
+        scroll.setObjectName("borderlessScrollArea")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+
+        body_widget = QWidget()
+        layout = QVBoxLayout(body_widget)
+        layout.setContentsMargins(22, 16, 22, 16)
+        layout.setSpacing(12)
 
         # 1. Variable Name
         v_name = QVBoxLayout()
         v_name.setSpacing(4)
-        lbl_n = QLabel("1. ชื่อตัวแปร:")
-        lbl_n.setStyleSheet("font-size: 13px; font-weight: 600; color: #1e293b;")
+        lbl_n = QLabel("1. ชื่อตัวแปร *")
+        lbl_n.setObjectName("fieldLabel")
         self.txt_var_name = QLineEdit()
-        self.txt_var_name.setPlaceholderText("เช่น วันนัดชี้สองสถาน, ดอกเบี้ยร้อยละ, ผลการเจรจา")
+        self.txt_var_name.setPlaceholderText("ตัวอย่าง: วันนัดชี้สองสถาน, ดอกเบี้ยร้อยละ, ผลการเจรจา")
         self.txt_var_name.setText(initial_name)
-        self.txt_var_name.setStyleSheet("""
-            QLineEdit {
-                font-size: 14px;
-                padding: 7px 10px;
-                border: 1.5px solid #cbd5e1;
-                border-radius: 6px;
-            }
-            QLineEdit:focus { border-color: #7c3aed; }
-        """)
         self.txt_var_name.textChanged.connect(self._update_preview)
+        self.txt_var_name.returnPressed.connect(self.confirm_insert)
         v_name.addWidget(lbl_n)
         v_name.addWidget(self.txt_var_name)
+
+        self.lbl_sanitize_hint = QLabel("")
+        self.lbl_sanitize_hint.setStyleSheet(f"font-size: 12px; color: {COLOR_WARNING};")
+        self.lbl_sanitize_hint.setWordWrap(True)
+        self.lbl_sanitize_hint.setVisible(False)
+        v_name.addWidget(self.lbl_sanitize_hint)
         layout.addLayout(v_name)
 
-        # 2. Input Type Selector
-        lbl_t = QLabel("2. เลือกประเภทการกรอกข้อมูล (Input Type):")
-        lbl_t.setStyleSheet("font-size: 13px; font-weight: 600; color: #1e293b;")
+        # 2. Input Type Selector (Lucide icons instead of raw emojis)
+        lbl_t = QLabel("2. ประเภทการกรอกข้อมูล")
+        lbl_t.setObjectName("fieldLabel")
         layout.addWidget(lbl_t)
 
         self.btn_group_type = QButtonGroup(self)
@@ -80,39 +78,32 @@ class VariableDefineDialog(QDialog):
         type_grid.setSpacing(8)
 
         types = [
-            ("date", "📅 วันที่ (Date) - แสดงปฏิทิน พ.ศ., ปุ่มนัดด่วน และแปลงรูปแบบอัตโนมัติ"),
-            ("time", "⏰ เวลา (Time) - แสดงเวลานัดทางการศาลและเวลาสำเร็จรูป"),
-            ("number", "🔢 ตัวเลข / จำนวนเงิน (Number/Currency) - จัดรูปแบบจุลภาคและเติมคำว่า บาท"),
-            ("select", "📋 ตัวเลือกรายการ (Dropdown/Select) - สร้างรายการตัวเลือกให้คลิกเลือกได้สะดวก"),
-            ("text", "✏️ ข้อความทั่วไป (Text) - ช่องพิมพ์ข้อความธรรมดา"),
+            ("date", "calendar", "วันที่ — ปฏิทิน พ.ศ., ปุ่มนัดด่วน และแปลงรูปแบบวันที่อัตโนมัติ"),
+            ("time", "clock", "เวลา — เวลานัดพิจารณาทางการและแบบย่อ"),
+            ("number", "scale", "ตัวเลข / จำนวนเงิน — ใส่เครื่องหมายจุลภาคและปุ่มเติมคำว่า บาท"),
+            ("select", "clipboard-list", "รายการตัวเลือก — สร้างตัวเลือกให้ค้นหาและคลิกเลือกได้"),
+            ("text", "edit", "ข้อความทั่วไป — ช่องพิมพ์ข้อความธรรมดา"),
         ]
 
         self.radio_types = {}
-        for idx, (t_id, t_label) in enumerate(types):
+        for idx, (t_id, icon_name, t_label) in enumerate(types):
             rb = QRadioButton(t_label)
-            rb.setStyleSheet("font-size: 13px; color: #334155; padding: 2px;")
+            rb.setIcon(get_icon(icon_name, color=COLOR_PRIMARY, size=15))
+            rb.setCursor(Qt.CursorShape.PointingHandCursor)
             self.btn_group_type.addButton(rb, idx)
             self.radio_types[t_id] = rb
             type_grid.addWidget(rb)
 
-        # Select initial type
-        target_rb = self.radio_types.get(initial_type, self.radio_types['date'])
+        target_rb = self.radio_types.get(initial_type, self.radio_types["date"])
         target_rb.setChecked(True)
         self.btn_group_type.buttonClicked.connect(self._on_type_changed)
         layout.addLayout(type_grid)
 
-        # 3. Dynamic Sub-options frame (Date format or Select options)
+        # 3. Dynamic Sub-options frame
         self.opt_frame = QFrame()
-        self.opt_frame.setStyleSheet("""
-            QFrame {
-                background-color: #faf5ff;
-                border: 1px solid #e9d5ff;
-                border-radius: 8px;
-                padding: 10px;
-            }
-        """)
+        self.opt_frame.setObjectName("previewCalloutBox")
         self.opt_layout = QVBoxLayout(self.opt_frame)
-        self.opt_layout.setContentsMargins(10, 8, 10, 8)
+        self.opt_layout.setContentsMargins(14, 12, 14, 12)
         self.opt_layout.setSpacing(8)
 
         # 3.1 Date format controls
@@ -120,25 +111,13 @@ class VariableDefineDialog(QDialog):
         date_lay = QVBoxLayout(self.date_opt_widget)
         date_lay.setContentsMargins(0, 0, 0, 0)
         date_lay.setSpacing(6)
-        lbl_df = QLabel("เลือกรูปแบบวันที่ต้องการแสดงในเอกสาร:")
-        lbl_df.setStyleSheet("font-size: 12.5px; font-weight: 600; color: #581c87;")
+        lbl_df = QLabel("รูปแบบวันที่ต้องการแสดงในเอกสาร:")
+        lbl_df.setObjectName("fieldLabel")
         date_lay.addWidget(lbl_df)
 
         self.cmb_date_format = QComboBox()
-        self.cmb_date_format.setStyleSheet("""
-            QComboBox {
-                font-size: 13px;
-                padding: 6px 10px;
-                border: 1px solid #c4b5fd;
-                border-radius: 6px;
-                background: #ffffff;
-                color: #4c1d95;
-                font-weight: 500;
-            }
-        """)
         for s_id, s_meta in DATE_FORMAT_STYLES.items():
-            self.cmb_date_format.addItem(f"{s_meta['label']} :  {s_meta['example']}", s_id)
-
+            self.cmb_date_format.addItem(f"{s_meta['label']} : {s_meta['example']}", s_id)
         self.cmb_date_format.currentIndexChanged.connect(self._update_preview)
         date_lay.addWidget(self.cmb_date_format)
         self.opt_layout.addWidget(self.date_opt_widget)
@@ -148,119 +127,100 @@ class VariableDefineDialog(QDialog):
         select_lay = QVBoxLayout(self.select_opt_widget)
         select_lay.setContentsMargins(0, 0, 0, 0)
         select_lay.setSpacing(6)
-        lbl_so = QLabel("ระบุรายการตัวเลือก (คั่นด้วยเครื่องหมายจุลภาค ','):")
-        lbl_so.setStyleSheet("font-size: 12.5px; font-weight: 600; color: #581c87;")
+        lbl_so = QLabel("รายการตัวเลือก (คั่นด้วยเครื่องหมายจุลภาค ','):")
+        lbl_so.setObjectName("fieldLabel")
         select_lay.addWidget(lbl_so)
 
         self.txt_select_options = QLineEdit()
-        self.txt_select_options.setPlaceholderText("เช่น เลื่อนนัด, นัดสืบพยาน, ไกล่เกลี่ยสำเร็จ, เจรจาไม่สำเร็จ")
+        self.txt_select_options.setPlaceholderText("ตัวอย่าง: เลื่อนนัด, นัดสืบพยาน, ไกล่เกลี่ยสำเร็จ")
         self.txt_select_options.setText("เลื่อนนัด, นัดสืบพยาน, ไกล่เกลี่ยสำเร็จ")
         self.txt_select_options.textChanged.connect(self._update_preview)
+        self.txt_select_options.returnPressed.connect(self.confirm_insert)
         select_lay.addWidget(self.txt_select_options)
         self.opt_layout.addWidget(self.select_opt_widget)
         self.select_opt_widget.setVisible(False)
 
         layout.addWidget(self.opt_frame)
 
-        # 4. Live Preview Box
+        # 4. Live Preview Box (with wordWrap)
         preview_box = QHBoxLayout()
         preview_box.setSpacing(8)
-        lbl_prv_title = QLabel("รหัสชิปที่จะแทรก:")
-        lbl_prv_title.setStyleSheet("font-size: 13px; font-weight: 600; color: #64748b;")
+        lbl_prv_title = QLabel("รหัสตัวแปรที่จะแทรก:")
+        lbl_prv_title.setObjectName("helperText")
         preview_box.addWidget(lbl_prv_title)
 
         self.lbl_preview_tag = QLabel("[วันนัด:วันที่:เต็ม]")
-        self.lbl_preview_tag.setStyleSheet("""
-            QLabel {
-                font-size: 14px;
-                font-weight: 700;
-                color: #581c87;
-                background: #f3e8ff;
-                border: 1.5px solid #c4b5fd;
-                border-radius: 6px;
-                padding: 4px 12px;
-            }
-        """)
-        preview_box.addWidget(self.lbl_preview_tag)
-        preview_box.addStretch()
+        self.lbl_preview_tag.setObjectName("paragraphBadge")
+        self.lbl_preview_tag.setWordWrap(True)
+        preview_box.addWidget(self.lbl_preview_tag, 1)
         layout.addLayout(preview_box)
+        layout.addStretch()
 
-        # Action Buttons
-        btn_bar = QHBoxLayout()
+        scroll.setWidget(body_widget)
+        root.addWidget(scroll, 1)
+
+        # Footer Bar
+        footer, btn_bar = self.build_footer()
         btn_bar.addStretch()
 
         btn_cancel = QPushButton("ยกเลิก")
-        btn_cancel.setStyleSheet("""
-            QPushButton {
-                background: #ffffff;
-                color: #475569;
-                border: 1px solid #cbd5e1;
-                border-radius: 6px;
-                padding: 7px 16px;
-                font-size: 13px;
-                font-weight: 500;
-            }
-            QPushButton:hover { background: #f1f5f9; }
-        """)
+        btn_cancel.setObjectName("secondaryButton")
+        btn_cancel.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_cancel.clicked.connect(self.reject)
         btn_bar.addWidget(btn_cancel)
 
-        btn_insert = QPushButton("แทรกชิปตัวแปรนี้")
-        btn_insert.setIcon(get_icon("check", color="#ffffff", size=14))
-        btn_insert.setStyleSheet("""
-            QPushButton {
-                background: #6b21a8;
-                color: #ffffff;
-                border: none;
-                border-radius: 6px;
-                padding: 7px 18px;
-                font-size: 13.5px;
-                font-weight: 600;
-            }
-            QPushButton:hover { background: #7e22ce; }
-        """)
-        btn_insert.clicked.connect(self.confirm_insert)
-        btn_bar.addWidget(btn_insert)
+        self.btn_insert = QPushButton("แทรกตัวแปรนี้")
+        self.btn_insert.setObjectName("primaryButton")
+        self.btn_insert.setIcon(get_icon("check", color=COLOR_CARD_SURFACE, size=14))
+        self.btn_insert.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_insert.clicked.connect(self.confirm_insert)
+        btn_bar.addWidget(self.btn_insert)
 
-        layout.addLayout(btn_bar)
+        root.addWidget(footer)
+        self.configure_dialog_buttons(primary_btn=self.btn_insert)
 
         self._on_type_changed()
         self._update_preview()
 
     def _on_type_changed(self):
-        is_date = self.radio_types['date'].isChecked()
-        is_select = self.radio_types['select'].isChecked()
+        is_date = self.radio_types["date"].isChecked()
+        is_select = self.radio_types["select"].isChecked()
 
         self.date_opt_widget.setVisible(is_date)
         self.select_opt_widget.setVisible(is_select)
         self.opt_frame.setVisible(is_date or is_select)
-
         self._update_preview()
 
     def _get_current_type_key(self) -> str:
         for t_id, rb in self.radio_types.items():
             if rb.isChecked():
                 return t_id
-        return 'text'
+        return "text"
 
     def _update_preview(self):
         raw_name = self.txt_var_name.text().strip()
-        clean_name = re.sub(r'[^a-zA-Z0-9_\u0e00-\u0e7f]', '', raw_name)
+        clean_name = re.sub(r"[^a-zA-Z0-9_\u0e00-\u0e7f]", "", raw_name)
+
+        if raw_name and clean_name != raw_name:
+            self.lbl_sanitize_hint.setText(f"หมายเหตุ: ชื่อตัวแปรไม่อนุญาตเว้นวรรคหรือสัญลักษณ์พิเศษ ระบบจะใช้ชื่อ '{clean_name}'")
+            self.lbl_sanitize_hint.setVisible(True)
+        else:
+            self.lbl_sanitize_hint.setVisible(False)
+
         if not clean_name:
             clean_name = "ชื่อตัวแปร"
 
         t_key = self._get_current_type_key()
-
-        if t_key == 'date':
-            fmt_id = self.cmb_date_format.currentData() or 'full'
+        if t_key == "date":
+            fmt_id = self.cmb_date_format.currentData() or "full"
             tag = f"[{clean_name}:วันที่:{fmt_id}]"
-        elif t_key == 'time':
+        elif t_key == "time":
             tag = f"[{clean_name}:เวลา]"
-        elif t_key == 'number':
+        elif t_key == "number":
             tag = f"[{clean_name}:ตัวเลข]"
-        elif t_key == 'select':
+        elif t_key == "select":
             opts = self.txt_select_options.text().strip()
-            clean_opts = re.sub(r'\s*,\s*', ',', opts) if opts else "ตัวเลือก1,ตัวเลือก2"
+            clean_opts = re.sub(r"\s*,\s*", ",", opts) if opts else "ตัวเลือก1,ตัวเลือก2"
             tag = f"[{clean_name}:เลือก:{clean_opts}]"
         else:
             tag = f"[{clean_name}]"
@@ -270,9 +230,9 @@ class VariableDefineDialog(QDialog):
 
     def confirm_insert(self):
         raw_name = self.txt_var_name.text().strip()
-        clean_name = re.sub(r'[^a-zA-Z0-9_\u0e00-\u0e7f]', '', raw_name)
+        clean_name = re.sub(r"[^a-zA-Z0-9_\u0e00-\u0e7f]", "", raw_name)
         if not clean_name:
-            QMessageBox.warning(self, "แจ้งเตือน", "กรุณาระบุชื่อตัวแปร")
+            QMessageBox.warning(self, "ข้อมูลไม่ครบถ้วน", "กรุณาระบุชื่อตัวแปร (ภาษาไทย อังกฤษ หรือตัวเลข)")
             self.txt_var_name.setFocus()
             return
 

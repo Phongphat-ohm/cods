@@ -1,6 +1,6 @@
 # เอกสารประกอบโปรเจกต์ CODS (Court Official Document System)
 
-> **CODS v1.4** — ระบบจัดทำรายงานกระบวนพิจารณาและคำพิพากษาตามยอม แบบ **100% Offline (Air-Gapped)** พัฒนาด้วย Python และ PySide6 (Qt6) สำหรับศาลยุติธรรม (Court of Justice)
+> **CODS v2.0 Test version** — ระบบจัดทำรายงานกระบวนพิจารณาและคำพิพากษาตามยอม แบบ **100% Offline (Air-Gapped)** พัฒนาด้วย Python และ PySide6 (Qt6) สำหรับศาลยุติธรรม (Court of Justice)
 
 ---
 
@@ -135,6 +135,7 @@ cods/
 ## ประวัติการพัฒนาเวอร์ชัน (Changelog Summary)
 
 อ้างอิงจาก `constants.APP_CHANGELOG`:
+- **v2.0 Test version (20 ธันวาคม 2569)**: เพิ่มรายงานเจ้าหน้าที่ (Form 23), วิซาร์ด 4 ส่วนพร้อม Inline Summary (ไม่เด้ง Modal ซ้ำ), แพ็กเกจแชร์แม่แบบ `.cods`, System Report Presets 3 ชุด, Startup Pipeline (`StartupRunner`), ปรับ Scrollbar ผ่าน WCAG 2.1 AA และยุบรวมคลาสฐาน/Services พร้อมชุดทดสอบ 9 ไฟล์
 - **v1.4 (18 ตุลาคม 2569)**: ปรับสถาปัตยกรรมหน้าฟอร์มเป็นแบบ Modular Form Sections (`ui/components/form_sections/`), รองรับตัวแปรแบบระบุชนิดข้อมูลเต็มรูปแบบ (Typed Variables + Thai Date Picker 9 สไตล์), และเพิ่มระบบตรวจสอบ/กู้คืนแม่แบบ Word (`TemplateRecoveryDialog`)
 - **v1.3.1 / v1.3**: เพิ่มระบบรายงานกระบวนพิจารณาออนไลน์ (`OnlineFormPage` + `OnlineSignatoriesManagerWidget`) และการตั้งค่าแพลตฟอร์มประชุมจอภาพเริ่มต้น
 - **v1.2.1 / v1.2.0**: เพิ่มการรองรับคำพิพากษาตามยอม (แบบพิมพ์ ๓๐), ระบบสอนการใช้งานแบบ Spotlight (`TutorialOverlay`), และ Welcome Wizard

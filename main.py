@@ -1,6 +1,6 @@
 """
 CODS (Court Official Document System) - Python Standalone 100% Offline
-Ultra-Fast Bootstrap Launcher with Instant Splash Screen & Lazy Module Loading
+Fast Bootstrap Launcher with Real Measurable Startup Pipeline & Splash Screen
 """
 
 import sys
@@ -16,23 +16,23 @@ if sys.platform == "win32":
     except Exception:
         pass
 
-# Ultra-lean imports for instantaneous (< 150ms) startup splash display
+# Ultra-lean imports so the Splash Screen appears immediately (< 100ms)
+# before fonts, SQLite, openpyxl, lxml, or UI pages are loaded.
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
-from constants import APP_NAME, APP_VERSION
-from services.icon_service import get_app_logo_icon
 from ui.components.splash_screen import CODSSplashScreen
 
 
 def setup_global_exception_handler():
-    """Catch unhandled exceptions and log them to crash.log, preventing silent crashes."""
+    """Catch unhandled exceptions, log them to crash.log, and display the log path."""
     def handle_exception(exc_type, exc_value, exc_traceback):
         if issubclass(exc_type, KeyboardInterrupt):
             sys.__excepthook__(exc_type, exc_value, exc_traceback)
             return
         err_msg = "".join(traceback.format_exception(exc_type, exc_value, exc_traceback))
+        crash_file = None
         try:
             from services import storage_service
             log_dir = storage_service.resolve_data_dir()
@@ -42,12 +42,12 @@ def setup_global_exception_handler():
         except Exception:
             pass
 
+        log_notice = f"บันทึกรายละเอียดไว้ที่:\n{crash_file}" if crash_file else "ไม่สามารถบันทึกไฟล์ crash.log ได้"
         try:
             QMessageBox.critical(
                 None,
-                "ข้อผิดพลาดที่ไม่คาดคิด (Application Error)",
-                f"เกิดข้อผิดพลาดในการทำงานของระบบ:\n{str(exc_value)}\n\n"
-                f"ระบบได้บันทึกรายละเอียดข้อผิดพลาดลงใน crash.log เรียบร้อยแล้ว"
+                "ข้อผิดพลาดที่ไม่คาดคิด",
+                f"เกิดข้อผิดพลาดในการทำงานของระบบ:\n{str(exc_value)}\n\n{log_notice}",
             )
         except Exception:
             pass
@@ -55,22 +55,90 @@ def setup_global_exception_handler():
     sys.excepthook = handle_exception
 
 
-class SingleApplicationManager:
-    """Ensure single instance of the application to prevent SQLite database conflicts."""
-    def __init__(self, app_id="coj.cods.single_instance"):
-        self.app_id = app_id
-        self.server = None
+def extract_cods_package_arg(argv: list[str]) -> str | None:
+    """Return the absolute path of the first existing .cods / .cods.zip CLI argument."""
+    for raw in argv:
+        if not raw or raw.startswith("-"):
+            continue
+        cleaned = raw.strip().strip('"')
+        low = cleaned.lower()
+        if (low.endswith(".cods") or low.endswith(".cods.zip")) and os.path.isfile(cleaned):
+            return os.path.abspath(cleaned)
+    return None
 
-    def is_running(self) -> bool:
+
+class SingleApplicationManager:
+    """Ensure a single instance, raise existing window, and forward double-clicked .cods files."""
+
+    def __init__(self, app_id: str = "coj.cods.single_instance"):
+        self.app_id = app_id
+        self.server: QLocalServer | None = None
+        self._window = None
+        self._pending_open_file: str | None = None
+
+    def set_window(self, window):
+        self._window = window
+        if self._pending_open_file and os.path.isfile(self._pending_open_file):
+            pending = self._pending_open_file
+            self._pending_open_file = None
+            QTimer.singleShot(150, lambda p=pending: self._open_file_in_window(p))
+
+    def is_running(self, open_file: str | None = None) -> bool:
         socket = QLocalSocket()
         socket.connectToServer(self.app_id)
-        if socket.waitForConnected(300):
+        if socket.waitForConnected(250):
+            payload = f"OPEN:{open_file}\n".encode("utf-8") if open_file else b"RAISE\n"
+            socket.write(payload)
+            socket.flush()
+            socket.waitForBytesWritten(250)
             socket.close()
             return True
+
         QLocalServer.removeServer(self.app_id)
         self.server = QLocalServer()
+        self.server.newConnection.connect(self._on_new_connection)
         self.server.listen(self.app_id)
         return False
+
+    def _on_new_connection(self):
+        if self.server is None:
+            return
+        while self.server.hasPendingConnections():
+            client = self.server.nextPendingConnection()
+            if client is not None:
+                client.readyRead.connect(lambda c=client: self._handle_client(c))
+                client.disconnected.connect(client.deleteLater)
+
+    def _raise_window(self):
+        if self._window is None:
+            return
+        if self._window.isMinimized():
+            self._window.showNormal()
+        self._window.raise_()
+        self._window.activateWindow()
+
+    def _open_file_in_window(self, file_path: str):
+        if self._window is None:
+            self._pending_open_file = file_path
+            return
+        self._raise_window()
+        if hasattr(self._window, "open_template_share_dialog"):
+            self._window.open_template_share_dialog(import_file_path=file_path)
+
+    def _handle_client(self, client: QLocalSocket):
+        raw = bytes(client.readAll()).decode("utf-8", errors="ignore")
+        client.close()
+        for line in raw.splitlines():
+            line = line.strip()
+            if line.startswith("OPEN:"):
+                file_path = line[5:].strip()
+                if file_path and os.path.isfile(file_path):
+                    QTimer.singleShot(0, lambda p=file_path: self._open_file_in_window(p))
+                else:
+                    self._raise_window()
+                return
+        if "RAISE" in raw:
+            self._raise_window()
 
 
 def __getattr__(name: str):
@@ -82,11 +150,7 @@ def __getattr__(name: str):
 
 
 def setup_qt_message_handler():
-    """
-    Filter out benign Windows DirectWrite font metric calculation warnings
-    (e.g., QWindowsFontEngineDirectWrite::recalcAdvances: GetDesignGlyphMetrics failed)
-    which occur on Windows when text layouts measure fallback characters.
-    """
+    """Filter out benign Windows DirectWrite font metric warnings."""
     from PySide6.QtCore import qInstallMessageHandler, QtMsgType
 
     def qt_message_handler(msg_type, context, message):
@@ -109,31 +173,38 @@ def setup_qt_message_handler():
 
 
 def main():
-    # Mute noisy internal Windows DirectWrite font warnings before Qt initializes
     os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.fonts.warning=false;qt.text.*=false")
 
     setup_global_exception_handler()
     setup_qt_message_handler()
 
-    # High DPI rendering policy
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
-    app.setWindowIcon(get_app_logo_icon())
 
-    # Prevent concurrent instances and database locking
+    dev_mode = os.environ.get("CODS_DEV_MODE") == "1"
+    initial_cods_file = extract_cods_package_arg(sys.argv[1:])
+
+    # Single-instance check (skipped in dev.py so auto-reload never shows a lock popup)
     single_app = SingleApplicationManager()
-    if single_app.is_running():
+    if not dev_mode and single_app.is_running(open_file=initial_cods_file):
+        if initial_cods_file:
+            # Running instance was notified with OPEN:<path> and will open the Import dialog
+            sys.exit(0)
+        from ui.theme import load_application_fonts, get_application_stylesheet, get_default_font
+        from services.icon_service import get_app_logo_icon
+        load_application_fonts()
+        app.setFont(get_default_font(11))
+        app.setStyleSheet(get_application_stylesheet())
+        app.setWindowIcon(get_app_logo_icon())
         QMessageBox.information(
             None,
             "โปรแกรมกำลังทำงานอยู่",
-            "ระบบ CODS กำลังทำงานอยู่แล้วในหน้าต่างอื่น\nกรุณาสลับไปยังหน้าต่างโปรแกรมที่เปิดอยู่"
+            "ระบบ CODS กำลังทำงานอยู่แล้ว ระบบได้เรียกหน้าต่างเดิมขึ้นมาด้านหน้า",
         )
         sys.exit(0)
 
-    # =========================================================================
-    # STEP 1: INSTANT SPLASH SCREEN LAUNCH (< 150ms from user click)
-    # Shown and painted immediately before any heavy subsystem is touched!
-    # =========================================================================
+    # Show Splash Screen IMMEDIATELY before loading fonts, DB, templates, or engines
+    # (shown in BOTH normal mode and dev.py mode so real initialization is always visible)
     splash = CODSSplashScreen()
     splash.show()
     splash.raise_()
@@ -141,64 +212,106 @@ def main():
     splash.repaint()
     app.processEvents()
 
-    class AppInitializer:
-        def __init__(self, qapp, splash_screen):
+    class StartupRunner:
+        """Executes real measurable startup steps and reports actual completion %."""
+
+        # 5 service steps + 6 UI construction steps = 11 real units of work
+        TOTAL_UNITS = 11
+
+        def __init__(self, qapp, splash_screen, instance_mgr, open_cods_file: str | None = None):
             self.app = qapp
             self.splash = splash_screen
+            self.instance_mgr = instance_mgr
+            self.open_cods_file = open_cods_file
+            self.completed_units = 0
+            self.report = None
             self.window = None
-            self.CODSMainWindow = None
 
-        def start(self):
-            self.splash.set_progress(15, "กำลังเริ่มต้นระบบ CODS...")
-            QTimer.singleShot(50, self.step1_fonts)
+        def _pct(self) -> int:
+            return min(100, round(self.completed_units / self.TOTAL_UNITS * 100))
 
-        def step1_fonts(self):
-            # Phase 1: Load fonts (35%)
-            from ui.theme import load_application_fonts, get_default_font
-            load_application_fonts()
-            self.app.setFont(get_default_font(11))
-            self.splash.set_progress(35, "กำลังโหลดฟอนต์ระบบและธีมศาลยุติธรรม...")
-            QTimer.singleShot(40, self.step2_database)
+        def _advance(self, message: str, detail: str = ""):
+            self.completed_units += 1
+            self.splash.set_progress(self._pct(), message, detail)
 
-        def step2_database(self):
-            # Phase 2: SQLite court database verification & auto-recovery (60%)
-            from services import storage_service
+        def _on_ui_progress(self, message: str, detail: str = ""):
+            self._advance(message, detail)
+
+        def run(self):
+            from services.startup_service import (
+                StartupReport,
+                step_load_fonts_and_theme,
+                step_init_database,
+                step_preload_library_data,
+                step_verify_word_templates,
+                step_load_document_engines,
+            )
+
+            self.report = StartupReport()
+
+            # Step 1: Fonts & Theme
+            self.splash.set_progress(self._pct(), "กำลังโหลดฟอนต์และธีมระบบ...", "โหลดชุดฟอนต์ Kanit และสไตล์ชีต")
+            detail = step_load_fonts_and_theme(self.app, self.report)
+            self._advance("โหลดฟอนต์และธีมระบบเรียบร้อย", detail)
+
+            # Step 2: SQLite Database
+            self.splash.set_progress(self._pct(), "กำลังตรวจสอบฐานข้อมูล SQLite...", "ตรวจสอบโครงสร้างและความสมบูรณ์ของข้อมูล")
             try:
-                storage_service.init_db()
-                storage_service.check_and_recover_db()
+                detail = step_init_database(self.report)
             except Exception as e:
-                print(f"[WARN] Database initialization notice: {e}")
-            self.splash.set_progress(60, "กำลังตรวจสอบความสมบูรณ์ของฐานข้อมูลคดี...")
-            QTimer.singleShot(40, self.step3_modules)
+                self.splash.hide()
+                QMessageBox.critical(
+                    None,
+                    "ข้อผิดพลาดฐานข้อมูล",
+                    f"ไม่สามารถเริ่มต้นหรือตรวจสอบฐานข้อมูลของระบบได้:\n{str(e)}\n\n"
+                    "กรุณาตรวจสอบสิทธิ์การเขียนไฟล์ในโฟลเดอร์ข้อมูลแล้วเปิดโปรแกรมใหม่อีกครั้ง",
+                )
+                self.app.quit()
+                return
+            self._advance("ฐานข้อมูลพร้อมใช้งาน", detail)
 
-        def step3_modules(self):
-            # Phase 3: Lazy load document engines & page modules (80%)
-            self.splash.set_progress(80, "กำลังโหลดโมดูลเอกสารและแบบฟอร์ม...")
+            # Step 3: Preload Library Data
+            self.splash.set_progress(self._pct(), "กำลังโหลดข้อมูลคลัง...", "แม่แบบย่อหน้า • คู่องค์คณะ • บทบาท • ประวัติไฟล์")
+            detail = step_preload_library_data(self.report)
+            self._advance("โหลดข้อมูลคลังเรียบร้อย", detail)
+
+            # Step 4: Verify & Auto-Restore Missing Word Templates
+            self.splash.set_progress(self._pct(), "กำลังตรวจสอบแม่แบบ Word (.docx)...", "ตรวจไฟล์แม่แบบมาตรฐานและกู้คืนไฟล์ที่ขาดหาย")
+            detail = step_verify_word_templates(self.report)
+            self._advance("ตรวจสอบแม่แบบ Word เรียบร้อย", detail)
+
+            # Step 5: Load Excel & Word Engines
+            self.splash.set_progress(self._pct(), "กำลังโหลดโมดูลเอกสารและแบบฟอร์ม...", "โหลดตัวอ่าน Excel และตัวสร้าง Word (.docx)")
+            detail = step_load_document_engines(self.report)
+            self._advance("โหลดโมดูลเอกสารเรียบร้อย", detail)
+
+            # Step 6: Build MainWindow page-by-page (reports remaining 6 real units)
             from ui.main_window import CODSMainWindow
-            self.CODSMainWindow = CODSMainWindow
-            QTimer.singleShot(40, self.step4_ui)
+            self.window = CODSMainWindow(
+                progress_callback=self._on_ui_progress,
+                startup_report=self.report,
+            )
+            self.instance_mgr.set_window(self.window)
 
-        def step4_ui(self):
-            # Phase 4: Construct main window UI layout & state (95%)
-            self.splash.set_progress(95, "กำลังจัดเตรียมหน้าต่างการทำงานและแม่แบบ...")
-            self.window = self.CODSMainWindow()
-            QTimer.singleShot(40, self.step5_finish)
-
-        def step5_finish(self):
-            # Phase 5: 100% complete with smooth transition
-            self.splash.set_progress(100, "ระบบพร้อมใช้งาน กำลังเปิดโปรแกรม...")
-            QTimer.singleShot(180, self.open_main_window)
-
-        def open_main_window(self):
+            # Finalize & open main window immediately (no artificial delay)
+            self.splash.set_progress(100, "ระบบพร้อมใช้งาน", self.report.word_templates_summary_text())
             self.splash.finish(self.window)
             self.window.showMaximized()
 
-    initializer = AppInitializer(app, splash)
-    QTimer.singleShot(20, initializer.start)
+            if self.report.corrupted_templates:
+                QTimer.singleShot(0, self.window.show_startup_template_warnings)
+
+            if self.open_cods_file:
+                QTimer.singleShot(
+                    150,
+                    lambda p=self.open_cods_file: self.window.open_template_share_dialog(import_file_path=p),
+                )
+
+    runner = StartupRunner(app, splash, single_app, open_cods_file=initial_cods_file)
+    QTimer.singleShot(0, runner.run)
 
     sys.exit(app.exec())
 
 
-
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

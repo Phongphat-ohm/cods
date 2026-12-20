@@ -1,31 +1,29 @@
 """
 CODS Main Application Window - Python Standalone 100% Offline
-Modern Official Judicial Theme with Wizard Steps and Personal Templates
+Refined Judicial Slate & Deep Amethyst Theme with Wizard Steps and Personal Templates
 """
 
-import sys
 import os
-import traceback
-from datetime import datetime
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Callable
 
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
-    QStackedWidget, QMessageBox, QDialog, QLabel, QPushButton
+    QStackedWidget, QMessageBox, QLabel, QPushButton
 )
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QFont, QKeyEvent
+from PySide6.QtGui import QKeyEvent
 
 from constants import DEFAULT_CASE_TYPES, APP_NAME, APP_VERSION
 from services.excel_service import read_excel_data, guess_column_mapping
 from services import storage_service
-from services.icon_service import get_app_logo_icon, get_icon, get_pixmap
+from services.icon_service import get_app_logo_icon, get_icon
 from ui.dialogs import (
     TemplateManagerDialog, BenchManagerDialog, SignatoryRoleManagerDialog,
     CourtSettingsDialog, ShortcutsGuideDialog, AboutDialog
 )
+from ui.dialogs.base_dialog import BaseModalDialog, confirm_destructive
 from ui.dialogs.welcome_wizard_dialog import WelcomeWizardDialog
-from ui.theme import load_application_fonts, get_application_stylesheet, get_default_font
+from ui.theme import get_application_stylesheet, COLOR_PRIMARY, COLOR_DANGER, COLOR_TEXT_MUTED
 from ui.components.sidebar import SidebarWidget
 from ui.components.shortcut_bar import ShortcutTipBar
 from ui.components.tutorial_overlay import TutorialOverlay, TutorialStep
@@ -37,18 +35,25 @@ from ui.pages.form_page import FormPage
 from ui.pages.online_form_page import OnlineFormPage
 from ui.pages.officer_report_form_page import OfficerReportFormPage
 
+
 class CODSMainWindow(QMainWindow):
     """Main Application Window orchestrating navigation, state, and pages."""
 
-    def __init__(self):
+    def __init__(
+        self,
+        progress_callback: Optional[Callable[[str, str], None]] = None,
+        startup_report: Optional[Any] = None,
+    ):
         super().__init__()
+        self._progress_callback = progress_callback
+        self._startup_report = startup_report
         self.setWindowTitle(f"ระบบสร้างรายงานกระบวนพิจารณาคดี ({APP_NAME} Offline v{APP_VERSION})")
         self.setWindowIcon(get_app_logo_icon())
-        self.resize(1200, 840)
         self.setMinimumSize(960, 600)
+        self._apply_initial_geometry()
 
         # Application state
-        self.current_step = 0  # 0: Menu, 1: Import, 2: Select Case (Table), 3: Select DocType, 4: Form Wizard
+        self.current_step = 0  # 0: Menu, 1: Import, 2: Table, 3: DocType, 4: Form Wizard
         self.excel_headers: List[str] = []
         self.excel_rows: List[Dict[str, Any]] = []
         self.excel_filename: str = ""
@@ -63,6 +68,47 @@ class CODSMainWindow(QMainWindow):
         self.apply_theme()
         self.update_step_ui()
         QTimer.singleShot(250, self.check_first_run_tutorial)
+
+    def _emit_init_progress(self, message: str, detail: str = ""):
+        if self._progress_callback is not None:
+            self._progress_callback(message, detail)
+
+    def show_startup_template_warnings(self):
+        """Show actionable alert after startup if any existing Word template is corrupted."""
+        report = self._startup_report
+        corrupted = getattr(report, "corrupted_templates", None) if report is not None else None
+        if not corrupted:
+            return
+        lines = [f"• {fname}: {reason}" for _key, fname, reason in corrupted]
+        first_key = corrupted[0][0]
+        msg = QMessageBox(self)
+        msg.setIcon(QMessageBox.Icon.Warning)
+        msg.setWindowTitle("ตรวจพบแม่แบบ Word ที่ควรตรวจสอบ")
+        msg.setText(
+            "ระบบตรวจสอบพบไฟล์แม่แบบ Word (.docx) ที่อาจชำรุดหรือไม่สมบูรณ์:\n\n"
+            + "\n".join(lines)
+            + "\n\nท่านสามารถเปิดหน้าต่างกู้คืนแม่แบบเพื่อตรวจสอบหรือกู้คืนเป็นต้นฉบับได้"
+        )
+        btn_recover = msg.addButton("เปิดหน้าต่างกู้คืนแม่แบบ", QMessageBox.ButtonRole.AcceptRole)
+        btn_close = msg.addButton("ปิด", QMessageBox.ButtonRole.RejectRole)
+        msg.setDefaultButton(btn_close)
+        msg.exec()
+        if msg.clickedButton() == btn_recover:
+            self.open_template_recovery(first_key)
+
+    def _apply_initial_geometry(self):
+        """Clamp initial window size cleanly within the available screen geometry."""
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            w = min(1240, max(960, int(avail.width() * 0.9)))
+            h = min(840, max(600, int(avail.height() * 0.9)))
+            self.resize(w, h)
+            x = avail.x() + (avail.width() - w) // 2
+            y = avail.y() + (avail.height() - h) // 2
+            self.move(x, y)
+        else:
+            self.resize(1200, 800)
 
     def init_ui(self):
         main_widget = QWidget()
@@ -81,6 +127,7 @@ class CODSMainWindow(QMainWindow):
         self.sidebar.tutorial_requested.connect(self.open_tutorial_menu)
         self.sidebar.about_requested.connect(self.open_about_dialog)
         main_layout.addWidget(self.sidebar)
+        self._emit_init_progress("กำลังสร้างหน้าต่างการทำงาน...", "แถบนำทางหลัก (Sidebar)")
 
         # 2. Central Content Area (Stacked Pages & Bottom Shortcut Bar)
         content_container = QWidget()
@@ -98,6 +145,7 @@ class CODSMainWindow(QMainWindow):
         self.page_menu.bench_manager_requested.connect(self.open_bench_manager)
         self.page_menu.signatory_roles_requested.connect(self.open_signatory_role_manager)
         self.page_menu.court_settings_requested.connect(self.open_court_settings)
+        self.page_menu.template_share_requested.connect(self.open_template_share_dialog)
         self.page_menu.about_requested.connect(self.open_about_dialog)
         self.stacked_widget.addWidget(self.page_menu)
 
@@ -106,8 +154,9 @@ class CODSMainWindow(QMainWindow):
         self.page_import.back_requested.connect(lambda: self.go_to_step(0))
         self.page_import.file_selected.connect(self.load_excel_file)
         self.stacked_widget.addWidget(self.page_import)
+        self._emit_init_progress("กำลังสร้างหน้าต่างการทำงาน...", "หน้าหลักและหน้านำเข้าไฟล์ Excel")
 
-        # Page 2: Case Table Selection (เลือกคดี)
+        # Page 2: Case Table Selection
         self.page_table = TablePage(self)
         self.page_table.change_file_requested.connect(lambda: self.go_to_step(1))
         self.page_table.proceed_to_form_requested.connect(self.handle_proceed_from_table)
@@ -115,13 +164,14 @@ class CODSMainWindow(QMainWindow):
         self.page_table.row_selected.connect(self.handle_row_selected)
         self.stacked_widget.addWidget(self.page_table)
 
-        # Page 3: Document Type Selection (เลือกประเภทเอกสาร)
+        # Page 3: Document Type Selection
         self.page_doc_type = DocTypePage(self)
         self.page_doc_type.back_requested.connect(lambda: self.go_to_step(2))
         self.page_doc_type.doc_type_selected.connect(self.handle_doc_type_selected)
         self.stacked_widget.addWidget(self.page_doc_type)
+        self._emit_init_progress("กำลังสร้างหน้าต่างการทำงาน...", "หน้าตารางคดีและหน้าเลือกประเภทเอกสาร")
 
-        # Page 4: 3-Section Form & Document Generator (ทำเอกสารปกติ / ตามยอม)
+        # Page 4: Report / Compromise Form
         self.page_form = FormPage(self)
         self.page_form.back_to_doc_type_requested.connect(lambda: self.go_to_step(3))
         self.page_form.back_to_table_requested.connect(lambda: self.go_to_step(2))
@@ -129,8 +179,9 @@ class CODSMainWindow(QMainWindow):
         self.page_form.court_saved_as_default.connect(self.handle_court_saved_as_default)
         self.page_form.quick_switch_doc_type_requested.connect(self.handle_quick_switch_doc_type)
         self.stacked_widget.addWidget(self.page_form)
+        self._emit_init_progress("กำลังสร้างหน้าต่างการทำงาน...", "แบบฟอร์มรายงานกระบวนพิจารณาและคำพิพากษาตามยอม")
 
-        # Page 4 (Online): Dedicated Form for Online Proceedings Report (รายงานออนไลน์)
+        # Page 4 (Online): Online Proceedings Report Form
         self.page_online_form = OnlineFormPage(self)
         self.page_online_form.back_to_doc_type_requested.connect(lambda: self.go_to_step(3))
         self.page_online_form.back_to_table_requested.connect(lambda: self.go_to_step(2))
@@ -138,8 +189,9 @@ class CODSMainWindow(QMainWindow):
         self.page_online_form.court_saved_as_default.connect(self.handle_court_saved_as_default)
         self.page_online_form.quick_switch_doc_type_requested.connect(self.handle_quick_switch_doc_type)
         self.stacked_widget.addWidget(self.page_online_form)
+        self._emit_init_progress("กำลังสร้างหน้าต่างการทำงาน...", "แบบฟอร์มรายงานกระบวนพิจารณาออนไลน์")
 
-        # Page 4 (Officer Report): Dedicated Form for Form 23 (รายงานเจ้าหน้าที่ ตกลงกันได้)
+        # Page 4 (Officer Report): Form 23
         self.page_officer_form = OfficerReportFormPage(self)
         self.page_officer_form.back_to_doc_type_requested.connect(lambda: self.go_to_step(3))
         self.page_officer_form.back_to_table_requested.connect(lambda: self.go_to_step(2))
@@ -156,6 +208,7 @@ class CODSMainWindow(QMainWindow):
         content_layout.addWidget(self.shortcut_bar)
 
         main_layout.addWidget(content_container, 1)
+        self._emit_init_progress("กำลังสร้างหน้าต่างการทำงาน...", "แบบฟอร์มรายงานเจ้าหน้าที่และแถบคีย์ลัด")
 
     def apply_theme(self):
         self.setStyleSheet(get_application_stylesheet())
@@ -165,7 +218,6 @@ class CODSMainWindow(QMainWindow):
 
     def handle_sidebar_step_nav(self, step_idx: int):
         if step_idx == -1 or step_idx == 1:
-            # "สร้างรายงานคดี": Always go to Step 1 to select file first
             self.go_to_step(1)
         else:
             self.go_to_step(step_idx)
@@ -174,22 +226,27 @@ class CODSMainWindow(QMainWindow):
         """Return whichever Step 4 form page is active for the current document type."""
         if self.current_doc_type == "officer_report":
             return self.page_officer_form
-        if getattr(self, 'is_online_report', False):
+        if getattr(self, "is_online_report", False):
             return self.page_online_form
         return self.page_form
 
     def closeEvent(self, event):
         """Prompt confirmation if user has unsaved changes in form."""
         active_form = self._get_active_form_page()
-        if self.current_step == 4 and hasattr(active_form, 'has_unsaved_content') and active_form.has_unsaved_content():
-            reply = QMessageBox.question(
-                self,
-                "ยืนยันการปิดโปรแกรม",
-                "ท่านมีข้อมูลที่กำลังกรอกอยู่ในแบบฟอร์ม\nหากปิดโปรแกรม ข้อมูลที่ยังไม่ได้สร้างเป็นเอกสาร Word จะสูญหาย\n\nท่านต้องการปิดโปรแกรมจริงหรือไม่?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No
+        if self.current_step == 4 and hasattr(active_form, "has_unsaved_content") and active_form.has_unsaved_content():
+            msg = QMessageBox(self)
+            msg.setIcon(QMessageBox.Icon.Question)
+            msg.setWindowTitle("ยืนยันการปิดโปรแกรม")
+            msg.setText(
+                "ท่านมีข้อมูลที่กำลังกรอกอยู่ในแบบฟอร์ม\n"
+                "หากปิดโปรแกรม ข้อมูลที่ยังไม่ได้สร้างเป็นเอกสาร Word จะสูญหาย\n\n"
+                "ท่านต้องการปิดโปรแกรมหรือไม่?"
             )
-            if reply != QMessageBox.StandardButton.Yes:
+            btn_close = msg.addButton("ปิดโปรแกรม", QMessageBox.ButtonRole.DestructiveRole)
+            btn_cancel = msg.addButton("ยกเลิก", QMessageBox.ButtonRole.RejectRole)
+            msg.setDefaultButton(btn_cancel)
+            msg.exec()
+            if msg.clickedButton() != btn_close:
                 event.ignore()
                 return
         event.accept()
@@ -197,15 +254,20 @@ class CODSMainWindow(QMainWindow):
     def go_to_step(self, step_idx: int):
         if self.current_step == 4 and step_idx < 4:
             active_form = self._get_active_form_page()
-            if hasattr(active_form, 'has_unsaved_content') and active_form.has_unsaved_content():
-                reply = QMessageBox.question(
-                    self,
-                    "ยืนยันการย้อนกลับ",
-                    "ท่านมีข้อมูลหรือย่อหน้าที่กำลังกรอกอยู่\nการย้อนกลับจะทำให้ข้อมูลที่แก้ไขไว้สูญหาย\n\nท่านต้องการย้อนกลับหรือไม่?",
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                    QMessageBox.StandardButton.No
+            if hasattr(active_form, "has_unsaved_content") and active_form.has_unsaved_content():
+                msg = QMessageBox(self)
+                msg.setIcon(QMessageBox.Icon.Question)
+                msg.setWindowTitle("ยืนยันการย้อนกลับ")
+                msg.setText(
+                    "ท่านมีข้อมูลหรือย่อหน้าที่แก้ไขค้างไว้ในแบบฟอร์ม\n"
+                    "การย้อนกลับจะทำให้ข้อมูลที่ยังไม่ได้บันทึกสูญหาย\n\n"
+                    "ท่านต้องการย้อนกลับหรือไม่?"
                 )
-                if reply != QMessageBox.StandardButton.Yes:
+                btn_back = msg.addButton("ย้อนกลับ", QMessageBox.ButtonRole.DestructiveRole)
+                btn_cancel = msg.addButton("ยกเลิก", QMessageBox.ButtonRole.RejectRole)
+                msg.setDefaultButton(btn_cancel)
+                msg.exec()
+                if msg.clickedButton() != btn_back:
                     return
 
         if step_idx == 2:
@@ -225,7 +287,7 @@ class CODSMainWindow(QMainWindow):
                     step_idx = 2
             if self.selected_row_data:
                 self.page_doc_type.set_case_info(self.selected_row_data, self.mapping)
-                self.page_doc_type.set_selected_type(self.current_doc_type, getattr(self, 'is_online_report', False))
+                self.page_doc_type.set_selected_type(self.current_doc_type, getattr(self, "is_online_report", False))
         elif step_idx == 4:
             if not self.excel_rows or self.page_table.table_widget.rowCount() == 0:
                 QMessageBox.information(self, "แจ้งเตือน", "กรุณาเลือกไฟล์ Excel ในขั้นตอนที่ 1 ก่อน")
@@ -243,15 +305,16 @@ class CODSMainWindow(QMainWindow):
                 self.stacked_widget.setCurrentWidget(step_widgets[step_idx])
         self.update_step_ui()
 
-        # Smart Focus on transition
         if step_idx == 2:
             self.page_table.focus_search()
         elif step_idx == 4:
             self._get_active_form_page().focus_first_field()
 
-        # Contextual feature onboarding / spotlight tutorial for this step
         if 0 <= step_idx <= 4:
-            QTimer.singleShot(250, lambda s=step_idx: self.show_step_tutorial(s))
+            QTimer.singleShot(
+                250,
+                lambda s=step_idx: self.show_step_tutorial(s) if self.current_step == s else None,
+            )
 
     def open_shortcuts_guide(self):
         """Open keyboard shortcuts reference dialog."""
@@ -259,23 +322,23 @@ class CODSMainWindow(QMainWindow):
         dlg.exec()
 
     def keyPressEvent(self, event: QKeyEvent):
-        """Global keyboard shortcut routing."""
+        """Global keyboard shortcut routing (preserves native PageUp/PageDown scrolling)."""
         key = event.key()
         modifiers = event.modifiers()
 
-        # F1: Open shortcuts guide modal
+        # F1: Open shortcuts guide
         if key == Qt.Key.Key_F1:
             self.open_shortcuts_guide()
             event.accept()
             return
 
-        # F12 or Ctrl+I: Open About System Dialog
+        # F12 or Ctrl+I: Open About dialog
         if key == Qt.Key.Key_F12 or (modifiers == Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_I):
             self.open_about_dialog()
             event.accept()
             return
 
-        # Ctrl+F: Smart focus search in Step 2 Table
+        # Ctrl+F: Focus search in Step 2 Table
         if modifiers == Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_F:
             if self.current_step != 2 and self.excel_rows:
                 self.go_to_step(2)
@@ -284,41 +347,37 @@ class CODSMainWindow(QMainWindow):
                 event.accept()
                 return
 
-        # Ctrl+O: Open Excel file
+        # Ctrl+O: Open Excel file (respects unsaved-changes guard)
         if modifiers == Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_O:
             if self.current_step != 1:
                 self.go_to_step(1)
+                if self.current_step != 1:
+                    event.accept()
+                    return
             self.page_import.trigger_file_dialog()
             event.accept()
             return
 
-        # Ctrl+S or F5: Generate Word Document
+        # Ctrl+S or F5: Generate Word Document (Step 4 only)
         if (modifiers == Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_S) or key == Qt.Key.Key_F5:
             if self.current_step == 4:
                 self._get_active_form_page().trigger_generate_document()
                 event.accept()
                 return
-            elif self.current_step == 3:
-                is_on = getattr(self.page_doc_type, 'is_online_report', False)
-                selected = getattr(self.page_doc_type, 'selected_type', None) or self.current_doc_type or "report"
-                self.handle_doc_type_selected(selected, is_on)
-                self._get_active_form_page().trigger_generate_document()
-                event.accept()
-                return
 
-        # Ctrl+T: Open Paragraph Template Manager Dialog
+        # Ctrl+T: Paragraph Template Manager
         if modifiers == Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_T:
             self.open_template_manager()
             event.accept()
             return
 
-        # Ctrl+B: Open Bench Pairing Manager Dialog
+        # Ctrl+B: Bench Pairing Manager
         if modifiers == Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_B:
             self.open_bench_manager()
             event.accept()
             return
 
-        # Ctrl+H: Return to Main Menu / Dashboard
+        # Ctrl+H: Return to Main Menu
         if modifiers == Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_H:
             self.go_to_step(0)
             event.accept()
@@ -333,36 +392,56 @@ class CODSMainWindow(QMainWindow):
         if modifiers == Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_2:
             if self.excel_rows and self.page_table.table_widget.rowCount() > 0:
                 self.go_to_step(2)
-                event.accept()
-                return
             else:
                 QMessageBox.information(self, "แจ้งเตือน", "กรุณาเลือกไฟล์ Excel ที่มีข้อมูลคดีก่อน")
                 self.go_to_step(1)
-                event.accept()
-                return
+            event.accept()
+            return
 
         if modifiers == Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_3:
             if self.selected_row_data:
                 self.go_to_step(3)
-                event.accept()
-                return
             else:
                 QMessageBox.information(self, "แจ้งเตือน", "กรุณาเลือกคดีจากตารางในขั้นตอนที่ 2 ก่อน")
-                event.accept()
-                return
+            event.accept()
+            return
 
         if modifiers == Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_4:
             if self.selected_row_data:
                 self.go_to_step(4)
-
-                event.accept()
-                return
             else:
                 QMessageBox.information(self, "แจ้งเตือน", "กรุณาเลือกคดีจากตารางในขั้นตอนที่ 2 ก่อน")
+            event.accept()
+            return
+
+        # Step 4 sub-tab switching: Alt+Left / Alt+Right and Ctrl+Tab / Ctrl+Shift+Tab
+        if self.current_step == 4:
+            active_form = self._get_active_form_page()
+            go_next_tab = (
+                (modifiers == Qt.KeyboardModifier.AltModifier and key == Qt.Key.Key_Right)
+                or (modifiers == Qt.KeyboardModifier.ControlModifier and key == Qt.Key.Key_Tab)
+            )
+            go_prev_tab = (
+                (modifiers == Qt.KeyboardModifier.AltModifier and key == Qt.Key.Key_Left)
+                or (
+                    modifiers == (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+                    and key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab)
+                )
+            )
+            max_sec = active_form.max_section_index() if hasattr(active_form, "max_section_index") else 2
+            if go_next_tab and active_form.form_section < max_sec:
+                if active_form.form_section == 0 and hasattr(active_form, "handle_next_to_attendees"):
+                    active_form.handle_next_to_attendees()
+                else:
+                    active_form.set_form_section(active_form.form_section + 1)
+                event.accept()
+                return
+            if go_prev_tab and active_form.form_section > 0:
+                active_form.set_form_section(active_form.form_section - 1)
                 event.accept()
                 return
 
-        # Step 3 (DocType Selection) keyboard navigation: Arrow Left/Right to cycle 3 cards, Enter to confirm
+        # Step 3 (DocType Selection): Arrow Left/Right to cycle cards, Enter to confirm
         if self.current_step == 3:
             if key in (Qt.Key.Key_Left, Qt.Key.Key_Up):
                 self.current_doc_type = self.page_doc_type.cycle_doc_type(-1)
@@ -373,73 +452,9 @@ class CODSMainWindow(QMainWindow):
                 event.accept()
                 return
             elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-                is_on = getattr(self.page_doc_type, 'is_online_report', False)
-                selected = getattr(self.page_doc_type, 'selected_type', None) or self.current_doc_type or "report"
+                is_on = getattr(self.page_doc_type, "is_online_report", False)
+                selected = getattr(self.page_doc_type, "selected_type", None) or self.current_doc_type or "report"
                 self.handle_doc_type_selected(selected, is_on)
-                event.accept()
-                return
-
-        # PageDown: Next Step / Next Section
-        if key == Qt.Key.Key_PageDown:
-            if self.current_step == 0:
-                self.go_to_step(1)
-                event.accept()
-                return
-            elif self.current_step == 1:
-                if self.excel_rows and self.page_table.table_widget.rowCount() > 0:
-                    self.go_to_step(2)
-                    event.accept()
-                    return
-                else:
-                    QMessageBox.information(self, "แจ้งเตือน", "กรุณาเลือกไฟล์ Excel ที่มีข้อมูลคดีก่อน")
-                    event.accept()
-                    return
-            elif self.current_step == 2:
-                self.handle_proceed_from_table()
-                event.accept()
-                return
-            elif self.current_step == 3:
-                is_on = getattr(self.page_doc_type, 'is_online_report', False)
-                selected = getattr(self.page_doc_type, 'selected_type', None) or self.current_doc_type or "report"
-                self.handle_doc_type_selected(selected, is_on)
-                event.accept()
-                return
-            elif self.current_step == 4:
-                active_form = self._get_active_form_page()
-                if active_form.form_section < 2:
-                    if hasattr(active_form, 'handle_next_to_attendees') and active_form.form_section == 0:
-                        active_form.handle_next_to_attendees()
-                    else:
-                        active_form.set_form_section(active_form.form_section + 1)
-                    event.accept()
-                    return
-                elif active_form.form_section == 2:
-                    active_form.trigger_generate_document()
-                    event.accept()
-                    return
-
-        # PageUp: Previous Step / Previous Section
-        if key == Qt.Key.Key_PageUp:
-            if self.current_step == 4:
-                active_form = self._get_active_form_page()
-                if active_form.form_section > 0:
-                    active_form.set_form_section(active_form.form_section - 1)
-                    event.accept()
-                    return
-                else:
-                    self.go_to_step(3)
-                    event.accept()
-                    return
-            elif self.current_step == 3:
-                self.go_to_step(2)
-                event.accept()
-                return
-            elif self.current_step == 2:
-                self.go_to_step(1)
-                event.accept()
-                return
-            elif self.current_step == 1:
-                self.go_to_step(0)
                 event.accept()
                 return
 
@@ -506,19 +521,19 @@ class CODSMainWindow(QMainWindow):
             self.excel_filename = os.path.basename(file_path)
             self.mapping = guess_column_mapping(headers, rows)
 
-            # Harvest unique case types from excel and update completer
+            # Harvest unique case types from Excel and update completers across all forms
             excel_case_types = set()
-            type_col = self.mapping.get('case_type')
+            type_col = self.mapping.get("case_type")
             if type_col:
                 for r in rows:
-                    v = str(r.get(type_col, '')).strip()
+                    v = str(r.get(type_col, "")).strip()
                     if v:
                         excel_case_types.add(v)
             else:
                 for col in (rows[0].keys() if rows else []):
-                    if any(kw in col for kw in ['ประเภท', 'ความ', 'คดี']):
+                    if any(kw in col for kw in ["ประเภท", "ความ", "คดี"]):
                         for r in rows:
-                            v = str(r.get(col, '')).strip()
+                            v = str(r.get(col, "")).strip()
                             if v and len(v) < 40:
                                 excel_case_types.add(v)
 
@@ -528,36 +543,32 @@ class CODSMainWindow(QMainWindow):
                     combined.append(ct)
             self.case_types_list = combined
             self.page_form.update_case_types(self.case_types_list)
-            if hasattr(self, 'page_officer_form'):
-                self.page_officer_form.update_case_types(self.case_types_list)
+            self.page_online_form.update_case_types(self.case_types_list)
+            self.page_officer_form.update_case_types(self.case_types_list)
 
-            # Update table widget
             self.page_table.set_table_data(headers, rows, self.excel_filename, self.mapping)
 
-            # ตรวจสอบว่าตารางมีข้อมูลคดีหรือไม่
             if not self.excel_rows or self.page_table.table_widget.rowCount() == 0:
                 QApplication.restoreOverrideCursor()
                 QMessageBox.warning(self, "แจ้งเตือน", "ไม่พบข้อมูลคดีในตาราง กรุณาเลือกไฟล์ Excel อื่น")
                 self.go_to_step(1)
                 return
 
-            # Set first row as initially selected
             if self.excel_rows:
                 self.handle_row_selected(0)
 
-            # Record in recent files history
             try:
                 storage_service.add_recent_file(
                     file_path=file_path,
                     file_name=self.excel_filename,
                     file_size=os.path.getsize(file_path) if os.path.exists(file_path) else 0,
-                    case_count=len(rows)
+                    case_count=len(rows),
                 )
+                self.page_import.refresh_recent_files()
             except Exception:
                 pass
 
             QApplication.restoreOverrideCursor()
-            # Step 1 -> Step 2: ตรงไปยังขั้นตอนเลือกคดีทันที
             self.go_to_step(2)
         except Exception as e:
             while QApplication.overrideCursor():
@@ -569,6 +580,7 @@ class CODSMainWindow(QMainWindow):
 
     def handle_doc_type_changed(self, doc_type: str):
         self.current_doc_type = doc_type
+        self.is_online_report = False
         self.page_form.set_doc_type(doc_type)
 
     def handle_row_selected(self, orig_idx: int):
@@ -576,18 +588,14 @@ class CODSMainWindow(QMainWindow):
             row = self.excel_rows[orig_idx]
             self.selected_row_data = row
             self.page_form.load_case_row(row, self.mapping)
-            if hasattr(self, 'page_online_form'):
-                self.page_online_form.load_case_row(row, self.mapping)
-            if hasattr(self, 'page_officer_form'):
-                self.page_officer_form.load_case_row(row, self.mapping)
+            self.page_online_form.load_case_row(row, self.mapping)
+            self.page_officer_form.load_case_row(row, self.mapping)
             if not self.page_form.txt_court_name.text().strip():
                 default_court = storage_service.get_default_court_name()
                 if default_court:
                     self.page_form.txt_court_name.setText(default_court)
-                    if hasattr(self, 'page_online_form'):
-                        self.page_online_form.txt_court_name.setText(default_court)
-                    if hasattr(self, 'page_officer_form'):
-                        self.page_officer_form.txt_court_name.setText(default_court)
+                    self.page_online_form.txt_court_name.setText(default_court)
+                    self.page_officer_form.txt_court_name.setText(default_court)
 
     def handle_proceed_from_table(self):
         """From Step 2 (Table), proceed to Step 3 (Select Doc Type)."""
@@ -600,7 +608,7 @@ class CODSMainWindow(QMainWindow):
                 return
 
         self.page_doc_type.set_case_info(self.selected_row_data, self.mapping)
-        self.page_doc_type.set_selected_type(self.current_doc_type, getattr(self, 'is_online_report', False))
+        self.page_doc_type.set_selected_type(self.current_doc_type, getattr(self, "is_online_report", False))
         self.go_to_step(3)
 
     def handle_proceed_to_form(self):
@@ -650,52 +658,62 @@ class CODSMainWindow(QMainWindow):
         """Quick-switch directly between Step 4 document types while preserving edited case metadata."""
         source_form = self._get_active_form_page()
 
-        # Prompt confirmation only if the user already entered paragraphs/signatories
-        if hasattr(source_form, 'has_unsaved_content') and source_form.has_unsaved_content():
+        # Only prompt confirmation if paragraphs or signatories would be lost;
+        # Section 1 case metadata and bench judges are automatically carried over.
+        has_paragraphs = any(
+            hasattr(card, "get_text") and card.get_text().strip()
+            for card in getattr(source_form, "paragraph_cards", [])
+        )
+        has_signatories = False
+        if hasattr(source_form, "signatories_widget"):
+            sigs_visible = getattr(source_form, "is_signatories_shown", lambda: True)()
+            if getattr(source_form, "doc_type", "") != "compromise" and sigs_visible:
+                has_signatories = bool(source_form.signatories_widget.get_signatories())
+
+        if has_paragraphs or has_signatories:
             doc_labels = {
                 "report": "รายงานกระบวนพิจารณา",
                 "compromise": "คำพิพากษาตามยอม",
                 "officer_report": "รายงานเจ้าหน้าที่",
             }
             target_label = doc_labels.get(target_doc_type, target_doc_type)
-            reply = QMessageBox.question(
-                self,
-                "ยืนยันการสลับประเภทเอกสาร",
-                f"ท่านมีข้อมูลย่อหน้าหรือรายชื่อที่กรอกค้างไว้ในหน้าปัจจุบัน\n"
+            msg = QMessageBox(self)
+            msg.setIcon(QMessageBox.Icon.Question)
+            msg.setWindowTitle("ยืนยันการสลับประเภทเอกสาร")
+            msg.setText(
+                f"ท่านมีข้อมูลย่อหน้าหรือรายชื่อผู้มาศาลที่กรอกค้างไว้ในหน้าปัจจุบัน\n"
                 f"ต้องการสลับไปยัง '{target_label}' หรือไม่?\n"
-                f"(ข้อมูลคดีที่แก้ไขล่าสุดในส่วนที่ 1 จะถูกถ่ายโอนตามไปด้วย)",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
+                "(ข้อมูลคดีที่แก้ไขล่าสุดในส่วนที่ 1 จะถูกถ่ายโอนตามไปด้วย)"
             )
-            if reply != QMessageBox.StandardButton.Yes:
+            btn_switch = msg.addButton("สลับประเภทเอกสาร", QMessageBox.ButtonRole.AcceptRole)
+            btn_cancel = msg.addButton("ยกเลิก", QMessageBox.ButtonRole.RejectRole)
+            msg.setDefaultButton(btn_cancel)
+            msg.exec()
+            if msg.clickedButton() != btn_switch:
                 return
 
-        # Snapshot edited case metadata (and bench judges if available) from source form
         edited_case = {}
-        if hasattr(source_form, 'case_info_widget'):
+        if hasattr(source_form, "case_info_widget"):
             edited_case = source_form.case_info_widget.get_case_data()
 
         edited_judges = None
-        if hasattr(source_form, 'bench_widget'):
+        if hasattr(source_form, "bench_widget"):
             j1 = source_form.bench_widget.txt_judge1.text().strip()
             j2 = source_form.bench_widget.txt_judge2.text().strip()
             if j1 or j2:
                 edited_judges = (j1, j2)
 
-        # Switch to target document type (normal mode when targeting 'report')
         self.handle_doc_type_selected(target_doc_type, is_online=False)
 
-        # Re-apply edited case metadata to the destination form
         target_form = self._get_active_form_page()
-        if edited_case and hasattr(target_form, 'case_info_widget'):
+        if edited_case and hasattr(target_form, "case_info_widget"):
             target_form.case_info_widget.apply_case_data(edited_case)
-            # Keep compromise date aligned with edited hearing date when switching into compromise
-            if target_doc_type == "compromise" and hasattr(target_form, 'compromise_widget'):
+            if target_doc_type == "compromise" and hasattr(target_form, "compromise_widget"):
                 h_date = edited_case.get("hearing_date", "")
                 if h_date:
                     target_form.compromise_widget.set_compromise_date(h_date, emit_signal=False)
 
-        if edited_judges and hasattr(target_form, 'bench_widget'):
+        if edited_judges and hasattr(target_form, "bench_widget"):
             j1, j2 = edited_judges
             if j1:
                 target_form.bench_widget.txt_judge1.setText(j1)
@@ -709,13 +727,11 @@ class CODSMainWindow(QMainWindow):
         dlg = BenchManagerDialog(self)
         dlg.exec()
         self.page_form.refresh_judge1_completer()
-        if hasattr(self, 'page_online_form'):
-            self.page_online_form.refresh_judge1_completer()
+        self.page_online_form.refresh_judge1_completer()
         current_j1 = self.page_form.cmb_judge1.currentText().strip()
         if current_j1:
             self.page_form.handle_judge1_changed(current_j1)
-            if hasattr(self, 'page_online_form'):
-                self.page_online_form.handle_judge1_changed(current_j1)
+            self.page_online_form.handle_judge1_changed(current_j1)
 
     def open_template_manager(self):
         dlg = TemplateManagerDialog(self)
@@ -724,18 +740,17 @@ class CODSMainWindow(QMainWindow):
     def open_signatory_role_manager(self):
         dlg = SignatoryRoleManagerDialog(self)
         dlg.exec()
-        if hasattr(self.page_form, 'signatories_widget'):
-            self.page_form.signatories_widget.refresh_chips()
-        if hasattr(self, 'page_officer_form'):
-            self.page_officer_form.refresh_preset_roles()
+        self.page_form.signatories_widget.refresh_chips()
+        self.page_online_form.signatories_widget.refresh_chips()
+        self.page_officer_form.refresh_preset_roles()
 
     def handle_court_saved_as_default(self, court_name: str):
         """React to court name saved from form page."""
         self.page_menu.update_court_description(court_name)
-        if hasattr(self.sidebar, 'refresh_court_badge'):
+        if hasattr(self.sidebar, "refresh_court_badge"):
             self.sidebar.refresh_court_badge(court_name)
 
-    def handle_owner_saved_as_default(self, owner_name: str, owner_position: str):
+    def handle_owner_saved_as_default(self, _owner_name: str, _owner_position: str):
         """React to owner name/position saved as default from OfficerReportFormPage."""
         self.page_menu.update_court_description()
 
@@ -745,11 +760,38 @@ class CODSMainWindow(QMainWindow):
             default_court = storage_service.get_default_court_name()
             self.page_menu.update_court_description(default_court)
             self.page_form.txt_court_name.setText(default_court)
-            if hasattr(self, 'page_officer_form'):
-                self.page_officer_form.txt_court_name.setText(default_court)
-                self.page_officer_form.refresh_default_owner()
-            if hasattr(self.sidebar, 'refresh_court_badge'):
+            self.page_online_form.txt_court_name.setText(default_court)
+            self.page_officer_form.txt_court_name.setText(default_court)
+            self.page_officer_form.refresh_default_owner()
+            if hasattr(self.sidebar, "refresh_court_badge"):
                 self.sidebar.refresh_court_badge(default_court)
+
+    def open_template_share_dialog(self, import_file_path: Optional[str] = None):
+        """Open Export / Import Template Share Package dialog (optionally preloaded with a .cods file)."""
+        from ui.dialogs.template_share_dialog import TemplateShareDialog
+        dlg = TemplateShareDialog(
+            self,
+            initial_tab=1 if import_file_path else 0,
+            import_file_path=import_file_path,
+        )
+        dlg.exec()
+        if dlg.import_completed:
+            default_court = storage_service.get_default_court_name()
+            self.page_menu.update_court_description(default_court)
+            if hasattr(self.sidebar, "refresh_court_badge"):
+                self.sidebar.refresh_court_badge(default_court)
+            if default_court:
+                if not self.page_form.txt_court_name.text().strip():
+                    self.page_form.txt_court_name.setText(default_court)
+                if not self.page_online_form.txt_court_name.text().strip():
+                    self.page_online_form.txt_court_name.setText(default_court)
+                if not self.page_officer_form.txt_court_name.text().strip():
+                    self.page_officer_form.txt_court_name.setText(default_court)
+            self.page_form.refresh_judge1_completer()
+            self.page_online_form.refresh_judge1_completer()
+            self.page_form.signatories_widget.refresh_chips()
+            self.page_online_form.signatories_widget.refresh_chips()
+            self.page_officer_form.refresh_preset_roles()
 
     def open_template_recovery(self, tpl_key: Optional[str] = None):
         """Open the Word Template Diagnostic and Recovery Dialog."""
@@ -776,8 +818,10 @@ class CODSMainWindow(QMainWindow):
             court_name = storage_service.get_default_court_name()
             if court_name:
                 self.handle_court_saved_as_default(court_name)
-            # After finishing welcome wizard, show menu spotlight tour if tutorials enabled
-            QTimer.singleShot(350, lambda: self.show_step_tutorial(0))
+            QTimer.singleShot(
+                350,
+                lambda: self.show_step_tutorial(0) if self.current_step == 0 else None,
+            )
 
     def show_step_tutorial(self, step_idx: int, force: bool = False):
         """Display interactive spotlight tutorial for the given step if not completed or forced."""
@@ -796,7 +840,7 @@ class CODSMainWindow(QMainWindow):
             if self.current_doc_type == "officer_report":
                 page = self.page_officer_form
                 tut_key = "step_officer_form"
-            elif getattr(self, 'is_online_report', False):
+            elif getattr(self, "is_online_report", False):
                 page = self.page_online_form
                 tut_key = "step_online_form"
 
@@ -805,180 +849,92 @@ class CODSMainWindow(QMainWindow):
 
         if hasattr(page, "get_tutorial_steps"):
             steps = list(page.get_tutorial_steps())
-            if step_idx == 0 and hasattr(self, 'sidebar') and hasattr(self.sidebar, 'tools_title'):
+            if step_idx == 0 and hasattr(self, "sidebar") and hasattr(self.sidebar, "tools_title"):
                 steps.append(TutorialStep(
                     target=self.sidebar.tools_title,
-                    title="6. เมนูคลังข้อมูล & ตั้งค่าบน Sidebar (เข้าถึงได้ทุกหน้า)",
-                    description="ไม่ว่าท่านจะกำลังทำเอกสารอยู่ในขั้นตอนใด สามารถเปิดคลัง Template, คู่องค์คณะ, จัดการบทบาทผู้มาศาล หรือตั้งค่าศาลเริ่มต้นได้จากแถบเมนูด้านข้างนี้ตลอดเวลา",
-                    preferred_position="right"
+                    title="เมนูคลังข้อมูลและการตั้งค่า",
+                    description="ท่านสามารถเปิดคลังแม่แบบย่อหน้า คู่องค์คณะ บทบาทผู้มาศาล หรือตั้งค่าศาลเริ่มต้นจากแถบด้านซ้ายได้ทุกเมื่อ",
+                    preferred_position="right",
                 ))
             if steps:
-                # Close any existing overlay
                 for child in self.findChildren(TutorialOverlay):
                     child.close_and_cleanup()
                 overlay = TutorialOverlay(self, tut_key, steps)
                 overlay.show()
 
     def open_tutorial_menu(self):
-        """Modal menu for launching tutorials, resetting tours, or viewing shortcuts."""
-        dlg = QDialog(self)
-        dlg.setWindowTitle("แนะนำการใช้งาน CODS")
-        dlg.setFixedWidth(460)
-        layout = QVBoxLayout(dlg)
-        layout.setContentsMargins(26, 22, 26, 22)
-        layout.setSpacing(14)
+        """Modal menu built with BaseModalDialog & theme styles for launching tutorials."""
+        dlg = BaseModalDialog(self)
+        dlg.setWindowTitle("แนะนำการใช้งาน")
+        root = QVBoxLayout(dlg)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
-        lbl_title = QLabel("ศูนย์แนะนำการใช้งาน (Tutorial & Help Center) - CODS", dlg)
-        lbl_title.setStyleSheet("font-size: 16px; font-weight: bold; color: #1e1b4b;")
-        layout.addWidget(lbl_title)
+        root.addWidget(dlg.build_header(
+            "ศูนย์แนะนำการใช้งานระบบ CODS",
+            "เลือกรูปแบบการแนะนำที่ท่านต้องการ",
+            icon_name="book-open",
+        ))
 
-        lbl_desc = QLabel("เลือกรูปแบบการแนะนำการใช้งานที่ท่านต้องการ:", dlg)
-        lbl_desc.setStyleSheet("font-size: 13px; color: #64748b;")
-        layout.addWidget(lbl_desc)
+        body = QVBoxLayout()
+        body.setContentsMargins(24, 18, 24, 18)
+        body.setSpacing(10)
 
-        btn_wizard = QPushButton("เริ่มทัวร์แนะนำโปรแกรม (Welcome Wizard)", dlg)
-        btn_wizard.setIcon(get_icon("play-circle", color="#6b21a8", size=18))
-        btn_wizard.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_wizard.setStyleSheet("""
-            QPushButton {
-                background-color: #faf5ff;
-                border: 1.5px solid #d8b4fe;
-                border-radius: 8px;
-                padding: 12px 16px;
-                font-size: 14px;
-                font-weight: 600;
-                color: #581c87;
-                text-align: left;
-            }
-            QPushButton:hover {
-                background-color: #f3e8ff;
-                border-color: #a855f7;
-            }
-        """)
-        btn_wizard.clicked.connect(lambda: (dlg.accept(), self.open_welcome_wizard()))
-        layout.addWidget(btn_wizard)
+        actions = [
+            ("เริ่มตัวช่วยตั้งค่าเริ่มต้น", "play-circle", COLOR_PRIMARY, "secondaryButton",
+             lambda: (dlg.accept(), self.open_welcome_wizard())),
+            ("แนะนำเมนูคลังข้อมูลและการตั้งค่า", "book-open", COLOR_PRIMARY, "secondaryButton",
+             lambda: (dlg.accept(), self.go_to_step(0), self.show_step_tutorial(0, force=True))),
+            ("แนะนำหน้าจอปัจจุบัน", "lightbulb", COLOR_TEXT_MUTED, "secondaryButton",
+             lambda: (dlg.accept(), self.show_step_tutorial(self.current_step, force=True))),
+            ("คู่มือคีย์ลัดทั้งหมด (F1)", "keyboard", COLOR_TEXT_MUTED, "secondaryButton",
+             lambda: (dlg.accept(), self.open_shortcuts_guide())),
+        ]
 
-        btn_library_tour = QPushButton("แนะนำเมนูคลังข้อมูลและการตั้งค่า (Settings & Library Tour)", dlg)
-        btn_library_tour.setIcon(get_icon("book-open", color="#6b21a8", size=18))
-        btn_library_tour.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_library_tour.setStyleSheet("""
-            QPushButton {
-                background-color: #faf5ff;
-                border: 1.5px solid #d8b4fe;
-                border-radius: 8px;
-                padding: 12px 16px;
-                font-size: 14px;
-                font-weight: 600;
-                color: #581c87;
-                text-align: left;
-            }
-            QPushButton:hover {
-                background-color: #f3e8ff;
-                border-color: #a855f7;
-            }
-        """)
-        btn_library_tour.clicked.connect(lambda: (dlg.accept(), self.go_to_step(0), self.show_step_tutorial(0, force=True)))
-        layout.addWidget(btn_library_tour)
+        for label, icon_name, icon_color, obj_name, callback in actions:
+            btn = QPushButton(label, dlg)
+            btn.setObjectName(obj_name)
+            btn.setIcon(get_icon(icon_name, color=icon_color, size=17))
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.clicked.connect(callback)
+            body.addWidget(btn)
 
-        btn_spotlight = QPushButton("เริ่มแนะนำหน้าจอปัจจุบัน (Spotlight Tour)", dlg)
-        btn_spotlight.setIcon(get_icon("lightbulb", color="#334155", size=18))
-        btn_spotlight.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_spotlight.setStyleSheet("""
-            QPushButton {
-                background-color: #f8fafc;
-                border: 1.5px solid #cbd5e1;
-                border-radius: 8px;
-                padding: 12px 16px;
-                font-size: 14px;
-                font-weight: 600;
-                color: #1e293b;
-                text-align: left;
-            }
-            QPushButton:hover {
-                background-color: #f1f5f9;
-                border-color: #94a3b8;
-            }
-        """)
-        btn_spotlight.clicked.connect(lambda: (dlg.accept(), self.show_step_tutorial(self.current_step, force=True)))
-        layout.addWidget(btn_spotlight)
-
-        btn_shortcuts = QPushButton("คู่มือปุ่มลัดคีย์บอร์ดทั้งหมด (Shortcuts Guide)", dlg)
-        btn_shortcuts.setIcon(get_icon("keyboard", color="#334155", size=18))
-        btn_shortcuts.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_shortcuts.setStyleSheet("""
-            QPushButton {
-                background-color: #f8fafc;
-                border: 1.5px solid #cbd5e1;
-                border-radius: 8px;
-                padding: 12px 16px;
-                font-size: 14px;
-                font-weight: 600;
-                color: #1e293b;
-                text-align: left;
-            }
-            QPushButton:hover {
-                background-color: #f1f5f9;
-                border-color: #94a3b8;
-            }
-        """)
-        btn_shortcuts.clicked.connect(lambda: (dlg.accept(), self.open_shortcuts_guide()))
-        layout.addWidget(btn_shortcuts)
-
-        btn_reset = QPushButton("รีเซ็ตการแนะนำทั้งหมด (เริ่มแสดงคำแนะนำใหม่ทุกหน้า)", dlg)
-        btn_reset.setIcon(get_icon("rotate-ccw", color="#be123c", size=18))
+        btn_reset = QPushButton("รีเซ็ตการแนะนำทั้งหมด", dlg)
+        btn_reset.setObjectName("dangerButton")
+        btn_reset.setIcon(get_icon("rotate-ccw", color=COLOR_DANGER, size=17))
         btn_reset.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_reset.setStyleSheet("""
-            QPushButton {
-                background-color: #fff1f2;
-                border: 1.5px solid #fecdd3;
-                border-radius: 8px;
-                padding: 12px 16px;
-                font-size: 13.5px;
-                font-weight: 600;
-                color: #b91c1c;
-                text-align: left;
-            }
-            QPushButton:hover {
-                background-color: #ffe4e6;
-                border-color: #f87171;
-            }
-        """)
 
         def do_reset():
+            if not confirm_destructive(
+                dlg,
+                "ยืนยันการรีเซ็ตคำแนะนำ",
+                "ท่านต้องการรีเซ็ตสถานะคำแนะนำทั้งหมดเพื่อให้แสดงใหม่ในทุกหน้าจอหรือไม่?",
+                confirm_label="รีเซ็ตคำแนะนำ",
+            ):
+                return
             storage_service.reset_all_tutorials()
             dlg.accept()
             QMessageBox.information(
                 self,
                 "รีเซ็ตคำแนะนำสำเร็จ",
-                "ระบบได้รีเซ็ตสถานะคำแนะนำเรียบร้อยแล้ว\n"
-                "ระบบจะแสดงการแนะนำแบบส่องไฟ (Spotlight) ให้ใหม่เมื่อท่านเข้าสู่แต่ละหน้าจอ"
+                "ระบบได้รีเซ็ตสถานะคำแนะนำเรียบร้อยแล้ว คำแนะนำจะแสดงใหม่อัตโนมัติเมื่อท่านเข้าสู่แต่ละหน้าจอ",
             )
 
         btn_reset.clicked.connect(do_reset)
-        layout.addWidget(btn_reset)
+        body.addWidget(btn_reset)
+        root.addLayout(body, 1)
 
-        btn_close = QPushButton("ปิด", dlg)
-        btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_close.setStyleSheet("""
-            QPushButton {
-                background-color: #e2e8f0;
-                border: none;
-                border-radius: 6px;
-                padding: 8px 16px;
-                font-size: 13px;
-                font-weight: bold;
-                color: #475569;
-            }
-            QPushButton:hover {
-                background-color: #cbd5e1;
-            }
-        """)
+        btn_close = QPushButton("ปิดหน้าต่าง", dlg)
+        btn_close.setObjectName("secondaryButton")
         btn_close.clicked.connect(dlg.reject)
-        layout.addWidget(btn_close)
+        footer, f_lay = dlg.build_footer()
+        f_lay.addStretch()
+        f_lay.addWidget(btn_close)
+        root.addWidget(footer)
 
+        dlg.configure_dialog_buttons()
+        dlg.clamp_to_screen(480, 440, min_w=420, min_h=340)
         dlg.exec()
-
-
 
 
 JADSMainWindow = CODSMainWindow

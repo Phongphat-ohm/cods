@@ -312,6 +312,208 @@ def replace_in_nodes(t_nodes: List[Any], replacements: Dict[str, Any]):
                     e_node.set(xml_space_attr, 'preserve')
 
 
+def _replace_paragraph_text_preserving_style(p_elem: Any, new_text: str) -> None:
+    """Replace all text in a w:p element while preserving w:pPr and the first run's w:rPr formatting."""
+    t_nodes = [t for t in p_elem.iter() if t.tag.endswith('}t')]
+    xml_space_attr = '{http://www.w3.org/XML/1998/namespace}space'
+    if t_nodes:
+        t_nodes[0].text = sanitize_xml_string(new_text)
+        if t_nodes[0].text and (t_nodes[0].text[0].isspace() or t_nodes[0].text[-1].isspace()):
+            t_nodes[0].set(xml_space_attr, 'preserve')
+        for node in t_nodes[1:]:
+            node.text = ''
+
+
+def _strip_trailing_read_already(p_elem: Any) -> bool:
+    """Remove trailing '/อ่านแล้ว' or './อ่านแล้ว' across text runs in a paragraph."""
+    t_nodes = [t for t in p_elem.iter() if t.tag.endswith('}t')]
+    if not t_nodes:
+        return False
+    full_text = ''.join(t.text or '' for t in t_nodes)
+    match = re.search(r'\s*\.?\s*/\s*อ่านแล้ว\s*$', full_text)
+    if not match:
+        return False
+
+    cut_start = match.start()
+    pos = 0
+    for node in t_nodes:
+        txt = node.text or ''
+        node_end = pos + len(txt)
+        if node_end <= cut_start:
+            pos = node_end
+            continue
+        if pos >= cut_start:
+            node.text = ''
+        else:
+            node.text = txt[: cut_start - pos]
+        pos = node_end
+    return True
+
+
+def _apply_report_preset_mutations(
+    body: Any,
+    data: Dict[str, Any],
+    context: Dict[str, Any],
+    template_p: Any,
+    is_online: bool = False,
+) -> List[str]:
+    """
+    Apply quick-preset Word XML mutations for Onsite & Online Proceedings Reports:
+      1. Insert after_compromise_paragraphs right after 'คู่ความทั้งสองฝ่ายสามารถตกลงกันได้...'
+      2. If early_compromise is enabled:
+         - Replace the opening {{attendees_summary}} paragraph (removing {{hearing_purpose}})
+         - Strip existing trailing '/อ่านแล้ว' before the judge signature
+         - Append closing_text ('ยกเลิกวันนัดเดิม./ อ่านแล้ว') as the last paragraph before judge signature
+    Returns any fallback paragraphs that could not be anchored (so caller appends them to {#paragraphs}).
+    """
+    fallback_paras: List[str] = []
+
+    after_comp = data.get('after_compromise_paragraphs') or []
+    if not isinstance(after_comp, list):
+        after_comp = [str(after_comp)] if after_comp else []
+    after_comp = [sanitize_xml_string(p) for p in after_comp if sanitize_xml_string(p).strip()]
+
+    # 1. Insert Button 1 / Button 2 paragraphs after 'คู่ความทั้งสองฝ่ายสามารถตกลงกันได้'
+    if after_comp:
+        cur_body = list(body)
+        anchor_elem = None
+        for ch in cur_body:
+            if ch.tag.endswith('}p') and 'คู่ความทั้งสองฝ่ายสามารถตกลงกันได้' in ''.join(ch.itertext()):
+                anchor_elem = ch
+                break
+
+        if anchor_elem is not None:
+            insert_pos = list(body).index(anchor_elem) + 1
+            base_proto = template_p if template_p is not None else anchor_elem
+            for p_text in after_comp:
+                new_p = copy.deepcopy(base_proto)
+                t_nodes = [t for t in new_p.iter() if t.tag.endswith('}t')]
+                if template_p is not None and ('{{.}}' in ''.join(new_p.itertext()) or '{.}' in ''.join(new_p.itertext())):
+                    replace_in_nodes(t_nodes, {'.': p_text})
+                else:
+                    _replace_paragraph_text_preserving_style(new_p, p_text)
+                body.insert(insert_pos, new_p)
+                insert_pos += 1
+        else:
+            fallback_paras.extend(after_comp)
+
+    # 2. Early compromise mode ("ทำยอมก่อนวันนัด")
+    early_cfg = data.get('early_compromise')
+    if isinstance(early_cfg, dict) and early_cfg.get('enabled'):
+        attendees_val = sanitize_xml_string(context.get('attendees_summary', '')).strip()
+        if not is_online and attendees_val and 'มาศาล' not in attendees_val:
+            attendees_resolved = f"{attendees_val} มาศาล"
+        else:
+            attendees_resolved = attendees_val
+
+        opening_raw = sanitize_xml_string(early_cfg.get('opening_text', '')).strip()
+        closing_text = sanitize_xml_string(early_cfg.get('closing_text', '')).strip() or 'ยกเลิกวันนัดเดิม./ อ่านแล้ว'
+
+        if opening_raw:
+            if attendees_resolved:
+                opening_resolved = re.sub(
+                    r'\{\{\s*attendees_summary\s*\}\}|\{\s*attendees_summary\s*\}',
+                    lambda _m, rep=attendees_resolved: rep,
+                    opening_raw,
+                )
+            else:
+                opening_resolved = re.sub(
+                    r'\{\{\s*attendees_summary\s*\}\}|\{\s*attendees_summary\s*\}',
+                    '...........',
+                    opening_raw,
+                )
+            # Avoid accidental duplicate "มาศาล มาศาล"
+            opening_resolved = re.sub(r'มาศาล\s+มาศาล', 'มาศาล', opening_resolved)
+
+            # Replace the opening hearing paragraph containing {{attendees_summary}}
+            for ch in list(body):
+                if ch.tag.endswith('}p'):
+                    p_txt = ''.join(ch.itertext())
+                    if 'attendees_summary' in p_txt:
+                        _replace_paragraph_text_preserving_style(ch, opening_resolved)
+                        break
+
+        # Strip existing trailing '/อ่านแล้ว' / './อ่านแล้ว' before judge signature
+        for ch in list(body):
+            if ch.tag.endswith('}p'):
+                txt = ''.join(ch.itertext())
+                if 'judge_1_name' in txt or 'judge_2_name' in txt or 'judge_๑_name' in txt or 'บันทึก/อ่าน' in txt:
+                    break
+                if 'อ่านแล้ว' in txt:
+                    _strip_trailing_read_already(ch)
+
+        # Append closing_text as the last paragraph before the judge signature
+        if closing_text:
+            cur_body = list(body)
+            sig_idx = None
+            for idx, ch in enumerate(cur_body):
+                txt = ''.join(ch.itertext())
+                if 'judge_1_name' in txt or 'judge_2_name' in txt or 'judge_๑_name' in txt or 'บันทึก/อ่าน' in txt:
+                    sig_idx = idx
+                    break
+            if template_p is not None:
+                closing_p = copy.deepcopy(template_p)
+                t_nodes = [t for t in closing_p.iter() if t.tag.endswith('}t')]
+                if '{{.}}' in ''.join(closing_p.itertext()) or '{.}' in ''.join(closing_p.itertext()):
+                    replace_in_nodes(t_nodes, {'.': closing_text})
+                else:
+                    _replace_paragraph_text_preserving_style(closing_p, closing_text)
+                if sig_idx is not None:
+                    body.insert(sig_idx, closing_p)
+                else:
+                    body.append(closing_p)
+            else:
+                fallback_paras.append(closing_text)
+
+    return fallback_paras
+
+
+def _expand_report_paragraphs(
+    body: Any,
+    paras: List[str],
+    data: Dict[str, Any],
+    context: Dict[str, Any],
+    is_online: bool = False,
+) -> None:
+    """Expand {#paragraphs} loop, apply report preset mutations, and insert paragraphs in order."""
+    cur_body = list(body)
+    p_loop_start = None
+    p_loop_end = None
+    for idx, ch in enumerate(cur_body):
+        txt = ''.join(ch.itertext())
+        if '{#paragraphs}' in txt or '{{#paragraphs}}' in txt:
+            p_loop_start = idx
+        elif '{/paragraphs}' in txt or '{{/paragraphs}}' in txt:
+            p_loop_end = idx
+            break
+
+    if p_loop_start is not None and p_loop_end is not None and p_loop_end >= p_loop_start:
+        loop_elems = cur_body[p_loop_start : p_loop_end + 1]
+        insert_idx = list(body).index(loop_elems[0])
+
+        # Template paragraph is between loop markers (if any)
+        template_p = loop_elems[1] if len(loop_elems) >= 3 else None
+
+        for elem in loop_elems:
+            body.remove(elem)
+
+        next_elem = body[insert_idx] if insert_idx < len(body) else None
+        fallback_after = _apply_report_preset_mutations(
+            body, data, context, template_p, is_online=is_online
+        )
+        if next_elem is not None:
+            insert_idx = list(body).index(next_elem)
+        all_loop_paras = list(paras) + fallback_after
+
+        if all_loop_paras and template_p is not None:
+            for p_text in all_loop_paras:
+                new_p = copy.deepcopy(template_p)
+                t_nodes = [t for t in new_p.iter() if t.tag.endswith('}t')]
+                replace_in_nodes(t_nodes, {'.': p_text})
+                body.insert(insert_idx, new_p)
+                insert_idx += 1
+
+
 def generate_report_docx(template_path: str, output_path: str, data: Dict[str, Any]) -> str:
     """
     Generate a complete judicial report Word document (.docx) from a template.
@@ -369,34 +571,7 @@ def generate_report_docx(template_path: str, output_path: str, data: Dict[str, A
 
                 if body is not None and item.filename == 'word/document.xml':
                     # 1. Handle paragraphs loop: {#paragraphs} ... {{.}} ... {/paragraphs}
-                    cur_body = list(body)
-                    p_loop_start = None
-                    p_loop_end = None
-                    for idx, ch in enumerate(cur_body):
-                        txt = ''.join(ch.itertext())
-                        if '{#paragraphs}' in txt or '{{#paragraphs}}' in txt:
-                            p_loop_start = idx
-                        elif '{/paragraphs}' in txt or '{{/paragraphs}}' in txt:
-                            p_loop_end = idx
-                            break
-
-                    if p_loop_start is not None and p_loop_end is not None and p_loop_end >= p_loop_start:
-                        loop_elems = cur_body[p_loop_start : p_loop_end + 1]
-                        insert_idx = list(body).index(loop_elems[0])
-
-                        # Template paragraph is between loop markers (if any)
-                        template_p = loop_elems[1] if len(loop_elems) >= 3 else None
-
-                        for elem in loop_elems:
-                            body.remove(elem)
-
-                        if paras and template_p is not None:
-                            for p_text in paras:
-                                new_p = copy.deepcopy(template_p)
-                                t_nodes = [t for t in new_p.iter() if t.tag.endswith('}t')]
-                                replace_in_nodes(t_nodes, {'.': p_text})
-                                body.insert(insert_idx, new_p)
-                                insert_idx += 1
+                    _expand_report_paragraphs(body, paras, data, context, is_online=False)
 
                     # 2. Handle signatories loop: {#signatories} ... {position} ... {/signatories}
                     cur_body = list(body)
@@ -712,32 +887,7 @@ def generate_online_report_docx(template_path: str, output_path: str, data: Dict
 
                 if body is not None and item.filename == 'word/document.xml':
                     # 1. Handle paragraphs loop: {#paragraphs} ... {{.}} ... {/paragraphs}
-                    cur_body = list(body)
-                    p_loop_start = None
-                    p_loop_end = None
-                    for idx, ch in enumerate(cur_body):
-                        txt = ''.join(ch.itertext())
-                        if '{#paragraphs}' in txt or '{{#paragraphs}}' in txt:
-                            p_loop_start = idx
-                        elif '{/paragraphs}' in txt or '{{/paragraphs}}' in txt:
-                            p_loop_end = idx
-                            break
-
-                    if p_loop_start is not None and p_loop_end is not None and p_loop_end >= p_loop_start:
-                        loop_elems = cur_body[p_loop_start : p_loop_end + 1]
-                        insert_idx = list(body).index(loop_elems[0])
-                        template_p = loop_elems[1] if len(loop_elems) >= 3 else None
-
-                        for elem in loop_elems:
-                            body.remove(elem)
-
-                        if paras and template_p is not None:
-                            for p_text in paras:
-                                new_p = copy.deepcopy(template_p)
-                                t_nodes = [t for t in new_p.iter() if t.tag.endswith('}t')]
-                                replace_in_nodes(t_nodes, {'.': p_text})
-                                body.insert(insert_idx, new_p)
-                                insert_idx += 1
+                    _expand_report_paragraphs(body, paras, data, context, is_online=True)
 
                     # 2. Handle online signatories loop: {#signatories} ... {position} ... {/signatories}
                     cur_body = list(body)
