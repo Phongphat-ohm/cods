@@ -304,12 +304,13 @@ def main():
                 progress_callback=self._on_ui_progress,
                 startup_report=self.report,
             )
-            # Finalize & open main window BEFORE closing splash so focus/visibility handoff is reliable
+            # Finalize & close splash BEFORE processEvents() so modal timers (e.g. WelcomeWizard)
+            # can never enter a nested exec() loop while the always-on-top splash is still visible.
             self.splash.set_progress(100, "ระบบพร้อมใช้งาน", self.report.word_templates_summary_text())
             self.window.showMaximized()
+            self.splash.finish(self.window)
             force_foreground_window(self.window)
             self.app.processEvents()
-            self.splash.finish(self.window)
             self.instance_mgr.set_window(self.window)
 
             if self.report.corrupted_templates:

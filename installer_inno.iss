@@ -272,8 +272,41 @@ begin
   end;
 end;
 
+var
+  DeleteUserDataOnUninstall: Boolean;
+
 function InitializeUninstall(): Boolean;
 begin
+  DeleteUserDataOnUninstall := False;
   Result := True;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  DataDir: String;
+  Answer: Integer;
+begin
+  if (CurUninstallStep = usUninstall) and (not UninstallSilent) then
+  begin
+    DataDir := ExpandConstant('{app}\data');
+    if DirExists(DataDir) then
+    begin
+      Answer := MsgBox(
+        'ต้องการลบข้อมูลผู้ใช้ ฐานข้อมูล (cods.db) แม่แบบส่วนตัว และการตั้งค่าทั้งหมดด้วยหรือไม่?' + #13#10 + #13#10 +
+        '• เลือก "No (ไม่)" เพื่อเก็บข้อมูลไว้สำหรับการติดตั้งหรืออัปเดตครั้งต่อไป [แนะนำ]' + #13#10 +
+        '• เลือก "Yes (ใช่)" เพื่อลบข้อมูลทั้งหมดอย่างถาวร',
+        mbConfirmation,
+        MB_YESNO or MB_DEFBUTTON2
+      );
+      DeleteUserDataOnUninstall := (Answer = IDYES);
+    end;
+  end
+  else if (CurUninstallStep = usPostUninstall) and DeleteUserDataOnUninstall then
+  begin
+    DataDir := ExpandConstant('{app}\data');
+    if DirExists(DataDir) then
+      DelTree(DataDir, True, True, True);
+    RemoveDir(ExpandConstant('{app}'));
+  end;
 end;
 
