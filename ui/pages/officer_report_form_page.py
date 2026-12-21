@@ -63,7 +63,7 @@ class OfficerReportFormPage(BaseFormPage):
         # -------------------------------------------------------------
         stepper_bar, tab_buttons = self._build_stepper_bar([
             ("1. ข้อมูลคดีและเจ้าหน้าที่", "file-text", 0),
-            ("2. ช่องลายเซ็นด้านล่าง", "users", 1),
+            ("2. ผู้มาศาลและลายเซ็น", "users", 1),
             ("3. ย่อหน้าข้อความ", "clipboard-list", 2),
             ("4. ตรวจสอบและสร้างเอกสาร", "check-circle", 3),
         ])
@@ -99,7 +99,7 @@ class OfficerReportFormPage(BaseFormPage):
             back_text="กลับตารางเลือกคดี",
             back_callback=self.back_to_table_requested.emit,
             back_tooltip="กลับไปยังตารางเลือกคดี",
-            primary_text="ต่อไป: ช่องลายเซ็นด้านล่าง",
+            primary_text="ต่อไป: ผู้มาศาลและลายเซ็น",
             primary_callback=lambda: self.set_form_section(1),
             primary_tooltip="ไปยังแท็บถัดไป [Alt+→]",
         )
@@ -154,7 +154,7 @@ class OfficerReportFormPage(BaseFormPage):
 
         lbl_hidden = QLabel(
             "ปิดการแสดงช่องลายเซ็นด้านล่างแล้ว ระบบจะนำส่วนลงลายมือชื่อออกจากไฟล์ Word "
-            "โดยไม่เว้นบรรทัดว่าง ท่านสามารถกด \"ต่อไป\" เพื่อไปยังขั้นตอนย่อหน้าข้อความ"
+            "โดยไม่เว้นบรรทัดว่าง แต่รายชื่อผู้มาศาลด้านล่างจะยังถูกนำไปใส่ในข้อความต้นรายงาน"
         )
         lbl_hidden.setWordWrap(True)
         h_banner_lay.addWidget(lbl_hidden, 1)
@@ -206,7 +206,7 @@ class OfficerReportFormPage(BaseFormPage):
         sec3_vbox.addWidget(scroll_sec3, 1)
 
         sec3_bottom, _btn_sec3_back, _btn_sec3_next = self._build_bottom_bar(
-            back_text="ย้อนกลับ: ช่องลายเซ็นด้านล่าง",
+            back_text="ย้อนกลับ: ผู้มาศาลและลายเซ็น",
             back_callback=lambda: self.set_form_section(1),
             back_tooltip="ไปยังแท็บก่อนหน้า [Alt+←]",
             primary_text="ต่อไป: ตรวจสอบและสร้างเอกสาร",
@@ -316,7 +316,7 @@ class OfficerReportFormPage(BaseFormPage):
         self._apply_signatories_visibility(checked)
 
     def _apply_signatories_visibility(self, show: bool):
-        self.signatories_widget.setVisible(show)
+        self.signatories_widget.setVisible(True)
         self.sig_hidden_banner.setVisible(not show)
 
     def is_signatories_shown(self) -> bool:
@@ -379,7 +379,7 @@ class OfficerReportFormPage(BaseFormPage):
             return True
         if any(card.get_text().strip() for card in self.paragraph_cards):
             return True
-        if self.chk_show_signatories.isChecked() and self.signatories_widget.get_signatories():
+        if self.signatories_widget.get_signatories():
             return True
         return False
 
@@ -448,13 +448,16 @@ class OfficerReportFormPage(BaseFormPage):
         dyn_replacements = self.dynamic_variables_panel.get_dynamic_values()
         raw_paragraphs = self._collect_paragraphs_with_replacements(self.paragraph_cards, dyn_replacements)
         owner_data = self.owner_info_widget.get_data()
+        all_sigs = self.signatories_widget.get_signatories()
         show_sigs = self.chk_show_signatories.isChecked()
-        sigs_list = self.signatories_widget.get_signatories() if show_sigs else []
+        sigs_list = all_sigs if show_sigs else []
+        attendees_summary = format_attendees_summary(all_sigs) if all_sigs else ""
         payload = {
             **self.case_info_widget.get_case_data(),
             "hearing_date": self.case_info_widget.get_hearing_date(),
             "owner_name": owner_data["owner_name"],
             "owner_position": owner_data["owner_position"],
+            "attendees_summary": attendees_summary,
             "show_signatories": show_sigs,
             "signatories": sigs_list,
             "paragraphs": raw_paragraphs,
@@ -537,8 +540,10 @@ class OfficerReportFormPage(BaseFormPage):
         raw_paragraphs = self._collect_paragraphs_with_replacements(self.paragraph_cards, dyn_replacements)
 
         case_data = self.case_info_widget.get_case_data()
+        all_sigs = self.signatories_widget.get_signatories()
         show_sigs = self.chk_show_signatories.isChecked()
-        sigs_list = self.signatories_widget.get_signatories() if show_sigs else []
+        sigs_list = all_sigs if show_sigs else []
+        attendees_summary = format_attendees_summary(all_sigs) if all_sigs else ""
 
         data = {
             "case_black_no": case_data.get("case_black_no", ""),
@@ -560,7 +565,7 @@ class OfficerReportFormPage(BaseFormPage):
             "defendant_name": case_data.get("defendant_name", ""),
             "owner_name": owner_data["owner_name"],
             "owner_position": owner_data["owner_position"],
-            "attendees_summary": format_attendees_summary(sigs_list) if sigs_list else "",
+            "attendees_summary": attendees_summary,
             "paragraphs": raw_paragraphs,
             "show_signatories": show_sigs,
             "signatories": sigs_list,

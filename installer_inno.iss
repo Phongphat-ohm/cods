@@ -54,8 +54,8 @@ Name: "startmenuicon"; Description: "สร้างทางลัดในเ�
 Name: "{app}\data"; Flags: uninsneveruninstall
 
 [Files]
-; Main application binaries and dependencies (excluding data folder so user databases are never overwritten on update)
-Source: "dist\CODS\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "data\*,data"
+; Main application binaries and dependencies (excluding data/data_test folders so databases are never bundled or overwritten on update)
+Source: "dist\CODS\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "data\*,data,data_test\*,data_test"
 ; Core identity logos
 Source: "logo.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "logo.png"; DestDir: "{app}"; Flags: ignoreversion

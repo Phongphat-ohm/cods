@@ -122,6 +122,14 @@ def main():
     # Step 3: Copy assets into dist\CODS
     log("[2/3] กำลังจัดเตรียมแม่แบบเอกสาร (templates) และไอคอน...")
     dist_cods = root_dir / "dist" / "CODS"
+
+    # Safety cleanup: ensure no test/runtime database folders are left inside dist\CODS
+    for stale_dir_name in ("data", "data_test"):
+        stale_dir = dist_cods / stale_dir_name
+        if stale_dir.exists():
+            log(f"ล้างโฟลเดอร์ฐานข้อมูลชั่วคราวออกจาก dist\\CODS\\{stale_dir_name}...")
+            shutil.rmtree(stale_dir, ignore_errors=True)
+
     dist_templates = dist_cods / "templates"
     src_templates = root_dir / "templates"
 

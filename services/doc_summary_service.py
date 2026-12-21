@@ -127,7 +127,11 @@ def build_summary_sections(
     elif doc_type == "officer_report":
         show_sigs = bool(payload.get("show_signatories", False))
         sigs = payload.get("signatories") or []
-        sig_rows = [("แสดงช่องลายเซ็นด้านล่าง", "เปิดแสดง" if show_sigs else "ปิดการแสดง", "ok")]
+        attendees_summary = str(payload.get("attendees_summary", "")).strip()
+        sig_rows = [
+            ("ข้อความสรุปผู้มาศาล", f"{attendees_summary}มาศาล" if attendees_summary else "โจทก์และจำเลยทั้งสองมาศาล (ค่าเริ่มต้น)", "ok"),
+            ("แสดงช่องลายเซ็นด้านล่าง", "เปิดแสดง" if show_sigs else "ปิดการแสดง", "ok"),
+        ]
         if show_sigs:
             if sigs:
                 names = ", ".join(str(s.get("position", s) if isinstance(s, dict) else s) for s in sigs)
@@ -135,7 +139,7 @@ def build_summary_sections(
             else:
                 warnings.append("เปิดแสดงช่องลายเซ็นด้านล่างไว้ แต่ยังไม่ได้เพิ่มรายชื่อ")
                 sig_rows.append(("รายชื่อผู้ลงลายมือชื่อ", "ยังไม่ได้เพิ่มรายชื่อ", "missing_optional"))
-        sections.append({"title": "ช่องลายเซ็นด้านล่าง", "section_idx": 1, "rows": sig_rows})
+        sections.append({"title": "ผู้มาศาลและช่องลายเซ็น", "section_idx": 1, "rows": sig_rows})
     else:
         sigs = payload.get("signatories") or []
         attendees_summary = str(payload.get("attendees_summary", "")).strip()

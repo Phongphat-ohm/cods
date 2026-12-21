@@ -102,6 +102,8 @@ class TestOfficerReport(unittest.TestCase):
             self.assertNotIn("ศาลศาล", full_text)
             self.assertIn("นายสมชาย ใจดี", full_text)
             self.assertIn("นิติกรชำนาญการ", full_text)
+            self.assertIn("นัดชี้สองสถานหรือนัดสืบพยานวันนี้ โจทก์และจำเลยมาศาล", full_text)
+            self.assertNotIn("{{attendees_summary}}", full_text)
             self.assertIn("ย่อหน้าเพิ่มเติมที่ 1", full_text)
             self.assertIn("ย่อหน้าเพิ่มเติมที่ 2", full_text)
             self.assertIn("........................................ โจทก์", full_text)
@@ -134,6 +136,8 @@ class TestOfficerReport(unittest.TestCase):
 
             self.assertIn("นางสาวมาลี ดีงาม", full_text)
             self.assertIn("เจ้าพนักงานศาลยุติธรรมปฏิบัติการ", full_text)
+            self.assertIn("นัดชี้สองสถานหรือนัดสืบพยานวันนี้ โจทก์และจำเลยมาศาล", full_text)
+            self.assertNotIn("{{attendees_summary}}", full_text)
             self.assertNotIn("........................................", full_text)
             self.assertNotIn("{#signatories}", full_text)
             self.assertNotIn("{/signatories}", full_text)
@@ -160,6 +164,8 @@ class TestOfficerReport(unittest.TestCase):
             }
             generate_officer_report_docx(self.template_path, out_path, data)
             full_text = _read_docx_all_text(out_path)
+            self.assertIn("นัดชี้สองสถานหรือนัดสืบพยานวันนี้ โจทก์และจำเลยทั้งสองมาศาล", full_text)
+            self.assertNotIn("{{attendees_summary}}", full_text)
             self.assertNotIn("........................................", full_text)
             self.assertNotIn("{#signatories}", full_text)
             self.assertNotIn("{position}", full_text)
@@ -209,11 +215,12 @@ class TestOfficerReport(unittest.TestCase):
         self.assertTrue(form.is_signatories_shown())
         self.assertFalse(form.sig_hidden_banner.isVisible())
 
-        # Toggle off signatories
+        # Toggle off signatories: banner shows, attendees widget stays accessible
         form.chk_show_signatories.setChecked(False)
         self.assertFalse(form.is_signatories_shown())
         self.assertFalse(storage_service.get_officer_report_show_signatories())
         self.assertTrue(form.sig_hidden_banner.isHidden() is False)
+        self.assertFalse(form.signatories_widget.isHidden())
 
         # Load case row
         row = {

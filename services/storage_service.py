@@ -32,14 +32,33 @@ def get_bundle_dir() -> str:
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def is_test_environment() -> bool:
+    """Return True when running inside an automated test runner (never in frozen builds)."""
+    if getattr(sys, 'frozen', False):
+        return False
+    if os.environ.get("CODS_TEST_MODE") == "1":
+        return True
+    if "unittest" in sys.modules or "pytest" in sys.modules:
+        return True
+    return False
+
+
 def resolve_data_dir() -> str:
     """
     Resolve persistent data directory:
+    - Explicit override: uses 'CODS_DATA_DIR' environment variable if set.
+    - Automated tests (non-frozen): uses 'data_test/' so test data never pollutes 'data/'.
     - Portable / dev mode: uses 'data/' folder beside the executable or project root.
-    - Read-only install fallback: uses '%LOCALAPPDATA%/JADS/data' if local directory is not writable.
+    - Read-only install fallback: uses '%LOCALAPPDATA%/CODS/data' if local directory is not writable.
     """
+    override_dir = os.environ.get("CODS_DATA_DIR", "").strip()
+    if override_dir:
+        os.makedirs(override_dir, exist_ok=True)
+        return os.path.abspath(override_dir)
+
     app_dir = get_app_dir()
-    local_data = os.path.join(app_dir, "data")
+    folder_name = "data_test" if is_test_environment() else "data"
+    local_data = os.path.join(app_dir, folder_name)
     try:
         os.makedirs(local_data, exist_ok=True)
         # Test write permission
@@ -49,7 +68,7 @@ def resolve_data_dir() -> str:
         os.remove(test_file)
         return local_data
     except (PermissionError, OSError):
-        appdata_dir = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "CODS", "data")
+        appdata_dir = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "CODS", folder_name)
         os.makedirs(appdata_dir, exist_ok=True)
         return appdata_dir
 

@@ -1058,11 +1058,20 @@ def generate_officer_report_docx(template_path: str, output_path: str, data: Dic
     paras = [sanitize_xml_string(p) for p in paras if sanitize_xml_string(p).strip()]
 
     show_signatories = bool(data.get('show_signatories', True))
+    raw_sigs = parse_attendees_list(data.get('signatories', []))
     if show_signatories:
-        sigs = parse_attendees_list(data.get('signatories', []))
-        formatted_sigs = [re.sub(r'^และ\s*', '', s).strip() for s in sigs if s.strip()]
+        formatted_sigs = [re.sub(r'^และ\s*', '', s).strip() for s in raw_sigs if s.strip()]
     else:
         formatted_sigs = []
+
+    attendees_summary = sanitize_xml_string(data.get('attendees_summary', '')).strip()
+    if not attendees_summary and raw_sigs:
+        attendees_summary = format_attendees_summary(raw_sigs)
+    if attendees_summary.endswith('มาศาล'):
+        attendees_summary = attendees_summary[:-len('มาศาล')].strip()
+    if not attendees_summary:
+        attendees_summary = "โจทก์และจำเลยทั้งสอง"
+    context['attendees_summary'] = attendees_summary
 
     zout_buf = io.BytesIO()
 

@@ -1,0 +1,62 @@
+# =====================================================================
+# CODS (Court Official Document System) - .gitignore
+# =====================================================================
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Virtual Environments ---
+.venv/
+venv/
+env/
+ENV/
+
+# --- Build & Packaging (PyInstaller / Inno Setup) ---
+build/
+dist/
+dist_installer/
+*.manifest
+*.tmp
+# Keep cods.spec and installer_inno.iss tracked
+
+# --- Runtime Data, SQLite & Logs ---
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.db-journal
+data/*.log
+data/*.tmp*
+data/*.migrated
+data/cache/
+data/*.json
+data_test/
+*.cods
+*.cods.zip
+
+# --- Local AI Agents & Tooling ---
+.agents/
+.freebuff/
+skills-lock.json
+
+# --- IDE / Editor ---
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# --- OS & Office Lock Files ---
+.DS_Store
+Thumbs.db
+Desktop.ini
+~$*.docx
+~$*.xlsx
+~$*.xls

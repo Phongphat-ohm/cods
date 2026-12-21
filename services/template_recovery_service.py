@@ -112,6 +112,7 @@ TEMPLATE_DEFINITIONS: Dict[str, Dict[str, Any]] = {
             "defendant_name": "ชื่อจำเลย",
             "owner_name": "ชื่อ-สกุลเจ้าหน้าที่ผู้รายงาน",
             "owner_position": "ตำแหน่งเจ้าหน้าที่ผู้รายงาน",
+            "attendees_summary": "ข้อความสรุปผู้มาศาล (เช่น 'โจทก์และจำเลย')",
         },
         "required_loops": {
             "paragraphs": {
